@@ -1,0 +1,62 @@
+# SPEC: mini-edr
+
+## 1. Goal
+A Linux mini EDR: an agent collects endpoint telemetry, a backend detects threats in layers
+(IOC, rules, behavior chains, ML), a correlation engine merges signals into incidents,
+and a policy decides log / alert / respond. Built for the Advanced Network Architecture project.
+
+## 2. Environment
+- Dev: Parrot OS (Debian-based), Python 3.11+. Target victim (later): Ubuntu Server 22.04 VM.
+- Backend + dashboard + ML run on the dev host. Agent runs on the monitored host.
+- Transport: HTTP/JSON. Storage: SQLite (Postgres only if needed later).
+- Config in config.yaml, never hard-coded.
+
+## 3. Data flow
+sensors -> normalizer -> Event -> sender -> backend /ingest -> storage -> enrichment
+-> detection layers (each emits Signals) -> correlation (emits Incidents) -> policy -> response
+-> dashboard
+
+## 4. Event schema (schema_version "1.0"). DO NOT CHANGE WITHOUT ASKING.
+Common fields on every event:
+  schema_version: "1.0"
+  event_id: uuid4 string
+  host: string
+  ts: ISO-8601 UTC with milliseconds
+  type: "process_exec" | "net_connect" | "file_change" | "auth"
+Exactly one of these objects is filled, matching type:
+  process: {pid, ppid, start_time, exe, cmdline, user, uid, parent_exe, parent_cmdline}
+  net:     {pid, process_start_time, src_ip, src_port, dst_ip, dst_port, proto, direction}
+  file:    {pid, path, op}        # op: create | modify | delete | rename
+  auth:    {user, method, success, src_ip}
+Process identity: PIDs are reused, so a process is identified by
+  process_key = "{host}:{pid}:{start_time}"
+
+## 5. Signal contract (every detection layer returns this)
+  signal_id, layer ("ioc"|"rule"|"chain"|"ml"), host, ts, process_key,
+  score (0.0-1.0), technique_id (MITRE ATT&CK id or null), reason (human sentence),
+  evidence_event_ids (list)
+
+## 6. Incident contract (correlation output)
+  incident_id, host, first_ts, last_ts, process_keys, signals (list),
+  risk_score (0.0-1.0), techniques (list), summary (human sentence)
+
+## 7. Response contract
+  Actions: log, alert, kill_process, quarantine_file, isolate_host.
+  DRY-RUN is the default. Real actions require an explicit --enforce flag.
+  Every action is written to a response log with reason, incident_id, and result.
+
+## 8. Detection layers
+  L1 IOC: known bad IPs/domains/hashes from a local list.
+  L2 Rules: Sigma-style YAML in rules/ (e.g. web server spawning a shell).
+  L3 Chains: ordered behaviors on one process tree (download -> chmod +x -> exec -> connect).
+  L4 ML: unsupervised anomaly detection (Isolation Forest, then a sequence model).
+  Correlation: groups signals by process tree and host, raises one incident, suppresses lone weak signals.
+
+## 9. Milestones
+  M0 scaffold | M1 schema + sensors | M2 sender + backend ingest + storage | M3 auditd exec sensor
+  M4 enrichment (process tree) | M5 IOC + rules | M6 benign activity generator + baseline data
+  M7 ML layers | M8 chains + correlation | M9 policy + responder | M10 dashboard
+  M11 attacks + evaluation + ablation | M12 stretch: adversarial test, Falco comparison, eBPF
+
+## 10. Non-goals
+  No Kafka/Elasticsearch. No kernel modules. No Windows agent until stretch.
