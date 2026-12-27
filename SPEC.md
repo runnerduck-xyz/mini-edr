@@ -163,3 +163,46 @@ uses `resolve_process(host, pid, ts)` during enrichment.
   when calibrated score >= `ml_threshold` (default 0.9), with `rule_id`
   `ML-iforest` or `ML-seq` and evidence event ids. The sequence model keeps a
   32-token window per `(host, tree_root)`.
+
+## 17. Policy, responder and heartbeat (S10)
+- Policy (`backend/policy/engine.py`) classifies an incident from its stored risk score
+  and signals:
+  - `risk < 0.4` -> log
+  - `0.4 <= risk < 0.75` -> alert
+  - `risk >= 0.75` and (`>= 2` distinct signal layers OR any `chain` signal) -> respond
+- Respond-level incidents propose actions:
+  - `kill_process`: highest-scoring signal's process (pid + start_time from process_key)
+  - `quarantine_file`: that process's exe when it is under `tmp_dirs` and has an
+    `exe_sha256`
+  - `isolate_host`: only when `risk >= 0.95` and the incident has `>= 3` signals
+  Allowlist YAML (`allowlist_file`, default `rules/allowlist.yml`) with `exe_globs`
+  (path or basename globs), `users`, `rule_ids`: a matching exe/user or an incident
+  whose contributing rule ids are all allowlisted suppresses the response records
+  (`status=suppressed`, reason recorded).
+- `response_mode` is `approval` (default; action stays `pending_approval` until
+  approval) or `auto` (queued immediately). Responses are stored in the `responses`
+  table with deterministic id, incident, host, action, target, params, status, reason,
+  approver, result/detail and timestamps.
+- Endpoints (API-key protected): `GET /responses` (filters host, incident_id, status,
+  action, limit), `GET /responses/pending`, `GET /responses/{id}`,
+  `POST /responses/{id}/approve` (pending -> queued), `POST /responses/{id}/result`
+  (agent result; status inferred when omitted; successful/dry-run result moves the
+  incident to `contained`), and `GET /commands?host=` (atomically hands queued
+  actions to that host's agent and marks them `dispatched`).
+- Agent (`agent/responder.py`) polls `GET /commands?host=` and posts results to
+  `POST /responses/{id}/result`. Default is DRY-RUN; real actions require `--enforce`.
+  Guards: kill verifies `/proc/<pid>/stat` start time matches the process_key start
+  time before SIGKILL (PID reuse protection); quarantine requires a regular non-symlink
+  file under `tmp_dirs` and matching sha256, then moves it to `quarantine_dir`,
+  `chmod 000`, and logs original path, sha256, quarantine path and time; isolate builds
+  an `nft` table `edr_isolate` with policy drop and accepts only loopback + the backend
+  IP, auto-reverts after `isolation_minutes` (default 10), prints the exact nft
+  commands in dry-run, and refuses real isolation without `--i-understand`.
+- Heartbeat: agent POSTs `/heartbeat` (host, event_rate, spool_size, sensor_stats) every
+  `heartbeat_interval` (default 30 s); backend stores one `heartbeats` row per host
+  with `last_seen`, event rate, spool size and sensor stats. `GET /heartbeats` (optional
+  `host`) lists them. `python -m agent.heartbeat --once` also sends one standalone
+  beat; `agent.run_sensors --send --heartbeat` includes live sensor stats.
+- Response and heartbeat tables are created by `db.init_db`; config keys added:
+  `response_mode`, `allowlist_file`, `quarantine_dir`, `state_dir`,
+  `isolation_minutes`, `tmp_dirs`, `heartbeat_interval`.

@@ -137,8 +137,10 @@ def init_db(db_path: Path | str | None = None) -> None:
     """Create the table, indexes and WAL mode. Idempotent: safe to call at startup."""
     # Imported lazily: detection/correlation stores import db.connect_db, so a
     # top-level import would be circular.
+    from backend.api.heartbeat import init_heartbeats_table
     from backend.correlation.store import init_incidents_table
     from backend.detection.store import init_signals_table
+    from backend.policy.store import init_responses_table
 
     with _connect(db_path) as conn:
         conn.execute(_SCHEMA)
@@ -146,6 +148,8 @@ def init_db(db_path: Path | str | None = None) -> None:
         conn.execute(PROCESSES_SCHEMA)
         init_signals_table(conn)
         init_incidents_table(conn)
+        init_responses_table(conn)
+        init_heartbeats_table(conn)
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_processes_host_pid ON processes(host, pid, start_time)"
         )

@@ -115,6 +115,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="send events to the backend via Sender instead of printing JSONL",
     )
+    parser.add_argument(
+        "--heartbeat",
+        action="store_true",
+        help="with --send: also POST /heartbeat every heartbeat_interval",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -167,13 +172,52 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    heartbeat = None
+    heartbeat_interval = float(config["heartbeat_interval"])
+    events_since_hb = [0]
+    last_hb = [time.monotonic()]
+    if args.heartbeat:
+        from agent.heartbeat import HeartbeatSender, sensor_stats_for, spool_size_bytes
+
+        try:
+            heartbeat = HeartbeatSender(str(config["backend_url"]), host)
+        except ValueError as exc:
+            sender.close()
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+
+        def send_heartbeat() -> None:
+            now = time.monotonic()
+            elapsed = now - last_hb[0]
+            rate = events_since_hb[0] / elapsed if elapsed > 0 else 0.0
+            events_since_hb[0] = 0
+            last_hb[0] = now
+            try:
+                heartbeat.send(
+                    event_rate=rate,
+                    spool_size=spool_size_bytes(config["spool_dir"]),
+                    sensor_stats=sensor_stats_for(sensors),
+                )
+            except Exception as exc:  # heartbeat must never stop telemetry
+                print(f"heartbeat failed: {exc}", file=sys.stderr)
+
+        send_heartbeat()  # initial beat so a short run still shows up in System health
+
+    def on_tick() -> None:
+        sender.tick()
+        if heartbeat is not None and time.monotonic() - last_hb[0] >= heartbeat_interval:
+            send_heartbeat()
+
     print(f"sending to {sender.backend_url}/ingest", file=sys.stderr)
     try:
-        for event in iter_events(sensors, interval, args.duration, on_tick=sender.tick):
+        for event in iter_events(sensors, interval, args.duration, on_tick=on_tick):
             sender.add(event)
+            events_since_hb[0] += 1
     except KeyboardInterrupt:
         print("interrupted, flushing remaining events...", file=sys.stderr)
         sender.close()
+        if heartbeat is not None:
+            heartbeat.close()
         print(
             f"done: sent={sender.events_sent} spooled={sender.events_spooled} "
             f"rejected={sender.events_rejected}",
@@ -183,11 +227,15 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except (PermissionError, FileNotFoundError) as exc:
         sender.close()
+        if heartbeat is not None:
+            heartbeat.close()
         print(f"error: {exc}", file=sys.stderr)
         print_sensor_stats(sensors)
         return 2
 
     sender.close()  # flushes the last partial batch
+    if heartbeat is not None:
+        heartbeat.close()
     print(
         f"done: sent={sender.events_sent} spooled={sender.events_spooled} "
         f"rejected={sender.events_rejected}",

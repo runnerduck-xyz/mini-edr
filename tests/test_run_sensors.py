@@ -73,3 +73,53 @@ def test_print_sensor_stats_only_prints_sensors_with_stats(capsys) -> None:
     assert "StatsSensor" in err
     assert "'parse_errors': 3" in err
     assert "FakeSensor" not in err
+
+
+def test_send_mode_sends_heartbeat_with_stats(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent import heartbeat as heartbeat_module
+    from agent import run_sensors
+
+    class StatsSensor(FakeSensor):
+        def stats(self) -> dict[str, int]:
+            return {"events": 1}
+
+    class FakeSender:
+        def __init__(self, **kwargs: object) -> None:
+            self.backend_url = "http://backend"
+            self.events_sent = 0
+            self.events_spooled = 0
+            self.events_rejected = 0
+            self.closed = False
+
+        def add(self, event: Event) -> None:
+            self.events_sent += 1
+
+        def tick(self) -> None:
+            pass
+
+        def close(self) -> None:
+            self.closed = True
+
+    beats: list[dict[str, object]] = []
+
+    class FakeHeartbeat:
+        def __init__(self, backend_url: str, host: str) -> None:
+            self.closed = False
+
+        def send(self, **kwargs: object) -> dict[str, object]:
+            beats.append(kwargs)
+            return {"ok": True}
+
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(run_sensors, "build_sensors", lambda *_args, **_kw: [StatsSensor("test-host")])
+    monkeypatch.setattr(run_sensors, "Sender", FakeSender)
+    monkeypatch.setattr(heartbeat_module, "HeartbeatSender", FakeHeartbeat)
+
+    code = run_sensors.main(["--send", "--heartbeat", "--duration", "0.12", "--interval", "0.04"])
+
+    assert code == 0
+    assert len(beats) >= 1
+    assert {"event_rate", "spool_size", "sensor_stats"} <= set(beats[0])
+    assert beats[0]["sensor_stats"] == {"StatsSensor": {"events": 1}}

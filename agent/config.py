@@ -36,6 +36,9 @@ PATH_KEYS = (
     "registry_path",
     "benign_log_path",
     "models_dir",
+    "quarantine_dir",
+    "state_dir",
+    "allowlist_file",
 )
 
 # Optional keys with defaults (M3 keys stay optional so older configs still load).
@@ -82,6 +85,14 @@ DEFAULTS: dict[str, Any] = {
     # models_dir (or an absolute path) to enable it.
     "ml_model": "",
     "ml_threshold": 0.9,
+    # S10: policy, responder and heartbeat.
+    "response_mode": "approval",
+    "allowlist_file": "rules/allowlist.yml",
+    "quarantine_dir": "data/quarantine",
+    "state_dir": "data/responder",
+    "isolation_minutes": 10.0,
+    "tmp_dirs": ["/tmp", "/var/tmp", "/dev/shm"],
+    "heartbeat_interval": 30.0,
 }
 PROCESS_SOURCES = ("psutil", "auditd")
 
@@ -128,5 +139,23 @@ def load_config(path: Path | str | None = None) -> dict[str, Any]:
         if not candidate.is_absolute():
             candidate = config_path.resolve().parent / candidate
         config[key] = str(candidate)
+
+    mode = str(config["response_mode"])
+    if mode not in ("auto", "approval"):
+        raise ValueError(
+            f"{config_path}: response_mode must be 'auto' or 'approval', got {mode!r}"
+        )
+    config["response_mode"] = mode
+    isolation_minutes = float(config["isolation_minutes"])
+    if isolation_minutes <= 0:
+        raise ValueError(f"{config_path}: isolation_minutes must be > 0")
+    config["isolation_minutes"] = isolation_minutes
+    heartbeat_interval = float(config["heartbeat_interval"])
+    if heartbeat_interval <= 0:
+        raise ValueError(f"{config_path}: heartbeat_interval must be > 0")
+    config["heartbeat_interval"] = heartbeat_interval
+    tmp_dirs = config.get("tmp_dirs")
+    if not isinstance(tmp_dirs, list) or not all(isinstance(item, str) for item in tmp_dirs):
+        raise ValueError(f"{config_path}: tmp_dirs must be a list of directory paths")
 
     return config

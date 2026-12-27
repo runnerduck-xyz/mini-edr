@@ -21,6 +21,7 @@ from backend.detection.ml import MLDetector
 from backend.detection.rules import RuleDetector
 from backend.detection.store import insert_signals
 from backend.enrichment import processes as enrichment
+from backend.policy import engine as policy_engine
 from backend.storage import db
 
 # Stateful chain matchers keyed by database + config; live ingest batches share one.
@@ -166,4 +167,10 @@ def run_detection(
     roots = _tree_roots(new_signals, stop_set, db_path)
     inserted = insert_signals(new_signals, tree_roots=roots, db_path=db_path)
     incident_ids = correlation.correlate_signals(inserted, roots, db_path=db_path)
+    # Policy runs for every incident touched by new signals; deterministic response
+    # ids keep replay/retries idempotent.
+    if incident_ids:
+        policy_engine.apply_policy_for_incidents(
+            incident_ids, db_path=db_path, config=cfg
+        )
     return {"events": len(events), "signals": len(inserted), "incidents": len(incident_ids)}

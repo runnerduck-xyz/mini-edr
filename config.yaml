@@ -68,3 +68,18 @@ benign_log_path: "data/benign_runs.jsonl"
 models_dir: "models"
 ml_model: ""
 ml_threshold: 0.9
+
+# S10: policy, responder and heartbeat.
+# response_mode: "approval" (actions wait for POST /responses/{id}/approve) or "auto".
+response_mode: "approval"
+# Response allowlist YAML (exe_globs, users, rule_ids). Missing file = nothing listed.
+allowlist_file: "rules/allowlist.yml"
+# Responder state (quarantined files and isolation auto-revert state).
+quarantine_dir: "data/quarantine"
+state_dir: "data/responder"
+# Host isolation auto-reverts after this many minutes; backend IP is allowlisted.
+isolation_minutes: 10
+# Directories whose executables may be quarantined.
+tmp_dirs: ["/tmp", "/var/tmp", "/dev/shm"]
+# Agent heartbeat period in seconds.
+heartbeat_interval: 30

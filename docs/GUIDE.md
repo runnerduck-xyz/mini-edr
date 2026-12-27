@@ -246,3 +246,70 @@ alert rate on the held-out split, and scoring latency; `params` records training
 hyperparameters and split sizes. In `GET /signals?layer=ml` each ML signal carries
 the calibrated score and the evidence event ids (`ML-seq` includes the recent
 window tokens' events).
+
+## S10: Policy, responder and heartbeat
+
+**What it does.**
+- **Policy** reads each open incident and decides `log`, `alert` or `respond`.
+  Low risk (< 0.4) is only logged; 0.4–0.75 is an alert; >= 0.75 responds only if at
+  least two detection layers agree or a chain fired. When responding, it proposes:
+  kill the top-scoring signal's process, quarantine its executable if it sits in a
+  tmp-style directory and has a recorded sha256, and isolate the host only for an
+  extreme incident (risk >= 0.95 and at least 3 signals).
+- **Allowlist** (`rules/allowlist.yml`) suppresses responses for listed executable
+  globs, users, or rule ids (an incident is rule-allowlisted only when every fired
+  rule is listed).
+- **Approval mode** (`response_mode: approval`, default) parks actions as
+  `pending_approval` until someone calls `POST /responses/{id}/approve`; `auto` queues
+  them immediately. An agent polls `GET /commands?host=...`, executes each action with
+  guards, and posts the outcome to `POST /responses/{id}/result`. Every action stays in
+  the `responses` table as the response log.
+- **Responder safety:** DRY-RUN is the default; `--enforce` is required for real
+  actions. Kill verifies the PID still has the same `/proc` start time (PIDs are
+  reused); quarantine refuses symlinks, files outside `tmp_dirs`, and hash mismatches,
+  then moves the file, `chmod 000`, and writes `quarantine_log.jsonl` with original
+  path, sha256 and time; isolate prints the exact nftables commands in dry-run, and
+  real isolation additionally needs `--i-understand`. The nft table allows loopback
+  and the backend IP only and auto-reverts after 10 minutes by default.
+- **Heartbeat:** the agent posts event rate, spool size and sensor stats every 30 s;
+  the backend stores `last_seen` per host for the dashboard's System health page.
+- `scripts/demo_s10.py` runs the whole approval + dry-run response flow on a throwaway
+  database without touching the host.
+
+**How to run.**
+
+```bash
+# run the backend (needs EDR_API_KEY)
+export EDR_API_KEY=change-me
+python -m uvicorn backend.api.main:app --reload
+# respond to incidents in DRY-RUN (default), polling every 5 s
+python -m agent.responder --loop
+# real kill/quarantine (isolate still refused until --i-understand)
+python -m agent.responder --loop --enforce
+# real kill/quarantine + isolate
+python -m agent.responder --loop --enforce --i-understand
+# send events and heartbeats from the sensor runner
+python -m agent.run_sensors --send --heartbeat --duration 60
+# or standalone heartbeat
+python -m agent.heartbeat --once
+# demo
+python scripts/demo_s10.py
+```
+
+**How to test.**
+
+```bash
+pytest -q tests/test_policy.py tests/test_responder.py tests/test_heartbeat.py
+```
+
+The tests mock `/proc` (start-time match, PID reuse mismatch, missing process),
+mock nftables (apply, failure, auto-revert) and use `httpx.MockTransport` for the
+agent HTTP client; they also cover allowlist matching, approval, command dispatch,
+response log updates, heartbeat storage and the safety guards.
+
+**How to read the output.** `GET /responses` lists action status
+(`suppressed|pending_approval|queued|dispatched|dry_run|completed|failed`), reason and
+result. `GET /responses/pending` is the approval queue. Dry-run isolate output contains
+the exact `nft -f -` heredoc and `nft delete table inet edr_isolate` commands.
+`GET /heartbeats` shows each host's `last_seen`, `event_rate`, `spool_size` and
+`sensor_stats`.

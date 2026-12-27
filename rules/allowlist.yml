@@ -1,0 +1,8 @@
+# Response allowlist (S10). Any match suppresses response actions.
+# exe_globs: path or basename globs for processes that must never be killed/quarantined.
+# users: user names whose processes are exempt from kill/quarantine.
+# rule_ids: rule ids whose signals are informational only (incident suppressed only
+#           when every rule that fired is listed here).
+exe_globs: []
+users: []
+rule_ids: []

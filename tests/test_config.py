@@ -104,3 +104,28 @@ def test_unknown_process_source_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="process_source must be one of"):
         load_config(path)
+
+
+def test_s10_defaults_apply_and_paths_resolve(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path / "config.yaml"))
+
+    assert config["response_mode"] == "approval"
+    assert config["isolation_minutes"] == 10.0
+    assert config["heartbeat_interval"] == 30.0
+    assert config["tmp_dirs"] == ["/tmp", "/var/tmp", "/dev/shm"]
+    assert Path(config["quarantine_dir"]) == tmp_path.resolve() / "data/quarantine"
+    assert Path(config["allowlist_file"]) == tmp_path.resolve() / "rules/allowlist.yml"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ({"response_mode": "yolo"}, "response_mode must be"),
+        ({"isolation_minutes": 0}, "isolation_minutes must be > 0"),
+        ({"heartbeat_interval": -1}, "heartbeat_interval must be > 0"),
+        ({"tmp_dirs": "/tmp"}, "tmp_dirs must be a list"),
+    ],
+)
+def test_s10_config_validation(tmp_path: Path, overrides: dict[str, object], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        load_config(write_config(tmp_path / "config.yaml", **overrides))
