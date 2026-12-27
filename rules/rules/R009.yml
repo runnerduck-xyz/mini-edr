@@ -1,0 +1,13 @@
+id: R009
+title: Cron persistence file write
+technique: T1053.003
+score: 0.8
+match:
+  type: file_change
+  path:
+  - /etc/cron*
+  - /var/spool/cron/*
+  op:
+  - create
+  - modify
+  - rename

@@ -47,3 +47,7 @@ file_watch:
   - /root/.ssh
   - /home/*/.ssh
   - /tmp/edr_sandbox
+
+# S6: detection rule files and IOC lists (paths relative to this file).
+rules_dir: "rules/rules"
+iocs_dir: "rules/ioc"

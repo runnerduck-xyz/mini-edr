@@ -1,0 +1,8 @@
+id: R016
+title: Base64 decode piped to interpreter
+technique: T1140
+score: 0.85
+match:
+  type: process_exec
+  cmdline_regex:
+  - base64\s+(?:-d|--decode|-[A-Za-z]*d[A-Za-z]*)\b.*\|

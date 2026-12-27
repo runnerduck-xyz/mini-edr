@@ -25,7 +25,7 @@ REQUIRED_KEYS = (
 
 # These hold filesystem paths; relative values are anchored to the config file's folder
 # so running from another working directory never writes to the wrong place.
-PATH_KEYS = ("db_path", "spool_dir", "audit_log_path")
+PATH_KEYS = ("db_path", "spool_dir", "audit_log_path", "rules_dir", "iocs_dir")
 
 # Optional keys with defaults (M3 keys stay optional so older configs still load).
 DEFAULT_FILE_WATCH = [
@@ -47,6 +47,8 @@ DEFAULTS: dict[str, Any] = {
     "process_source": "psutil",
     "audit_log_path": "/var/log/audit/audit.log",
     "file_watch": list(DEFAULT_FILE_WATCH),
+    "rules_dir": "rules/rules",
+    "iocs_dir": "rules/ioc",
 }
 PROCESS_SOURCES = ("psutil", "auditd")
 

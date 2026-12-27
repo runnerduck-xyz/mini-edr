@@ -1,0 +1,12 @@
+id: R020
+title: Debugger/ptrace attach
+technique: T1055
+score: 0.7
+match:
+  type: process_exec
+  exe:
+  - '*/gdb'
+  - '*/strace'
+  - '*/ltrace'
+  cmdline_regex:
+  - -p\s+\d+|attach\s+\d+|-ptrace

@@ -1,0 +1,9 @@
+id: R022
+title: Network port scanner
+technique: T1046
+score: 0.65
+match:
+  type: process_exec
+  exe:
+  - '*/nmap'
+  - '*/masscan'

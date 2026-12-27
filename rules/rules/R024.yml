@@ -1,0 +1,13 @@
+id: R024
+title: Firewall flush or disable
+technique: T1562.004
+score: 0.7
+match:
+  type: process_exec
+  exe:
+  - '*/iptables'
+  - '*/nft'
+  - '*/ufw'
+  - '*/firewall-cmd'
+  cmdline_regex:
+  - (?:\s-F\b|\bflush\b|\bdisable\b|--flush|\s-P\s+INPUT\s+ACCEPT)

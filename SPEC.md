@@ -42,7 +42,7 @@ Process identity: PIDs are reused, so a process is identified by
 ## 5. Signal contract (every detection layer returns this)
   signal_id, layer ("ioc"|"rule"|"chain"|"ml"), host, ts, process_key,
   score (0.0-1.0), technique_id (MITRE ATT&CK id or null), reason (human sentence),
-  evidence_event_ids (list)
+  evidence_event_ids (list), rule_id (optional detection rule/chain/IOC id, added S6)
 
 ## 6. Incident contract (correlation output)
   incident_id, host, first_ts, last_ts, process_keys, signals (list),
@@ -86,11 +86,25 @@ unknown). Cycle guard and depth cap 12.
 `resolve_process(host, pid, ts)` resolves events without a process_key (file_change,
 unmatched net) to the process row with that pid whose start_time <= ts (+0.5s).
 
-## 12. File telemetry (S5)
-auditd rules generated from config `file_watch` watch paths with `-p wa -k edr_file`
+## 12. File telemetry (S5)auditd rules generated from config `file_watch` watch paths with `-p wa -k edr_file`
 (script `scripts/audit/generate_file_rules.py` -> `scripts/audit/98-edr-files.rules`).
 The audit parser turns SYSCALL+PATH groups with key `edr_file` into `file_change`
 events (source `auditd`): CREATE->create, DELETE->delete, NORMAL->modify, and a
 group containing both DELETE and CREATE (rename) becomes one `rename` event on the
 destination path. PARENT paths and failed syscalls are skipped. Process resolution
 uses `resolve_process(host, pid, ts)` during enrichment.
+
+## 13. Detection pipeline (S6)
+- Detectors implement `Detector.evaluate(enriched_event) -> list[Signal]`.
+- L1 IOC: `rules/ioc/{ips.txt,domains.txt,sha256.txt}` (one IOC per line, `#`
+  comments). Matches `net.dst_ip`, `process.exe_sha256` (also via enriched process),
+  and domains in `process.cmdline`; score 0.95.
+- L2 rules: YAML in `rules/rules/*.yml` (`id`, `title`, `technique`, `score`,
+  `match`, optional `not`). Predicate fields: type, exe, parent_exe, cmdline_regex,
+  user, lineage_contains, dst_port, dst_ip_public, path, op. AND across fields, OR
+  inside a list, globs on string path-like fields.
+- Signals are stored in `signals` (idempotent, deterministic signal_id).
+  Ingest runs the pipeline in a FastAPI background task after storing newly inserted
+  events; `python -m backend.detection.replay` runs it offline over stored events.
+- `GET /signals` lists stored signals (filters: layer, rule_id, host, process_key,
+  incident_id, since, until, limit).

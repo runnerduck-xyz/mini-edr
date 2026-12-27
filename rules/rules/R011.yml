@@ -1,0 +1,12 @@
+id: R011
+title: New systemd service unit
+technique: T1543.002
+score: 0.8
+match:
+  type: file_change
+  path:
+  - /etc/systemd/system/*.service
+  op:
+  - create
+  - modify
+  - rename

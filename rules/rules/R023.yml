@@ -1,0 +1,10 @@
+id: R023
+title: Local account creation or modification
+technique: T1136.001
+score: 0.75
+match:
+  type: process_exec
+  exe:
+  - '*/useradd'
+  - '*/adduser'
+  - '*/usermod'

@@ -1,0 +1,13 @@
+id: R019
+title: Compiling a binary in a temp directory
+technique: T1027
+score: 0.55
+match:
+  type: process_exec
+  exe:
+  - '*/gcc'
+  - '*/g++'
+  - '*/cc'
+  - '*/clang'
+  cmdline_regex:
+  - /tmp/|/dev/shm/|/var/tmp/

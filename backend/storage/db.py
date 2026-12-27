@@ -135,10 +135,15 @@ def _migrate_columns(conn: sqlite3.Connection) -> None:
 
 def init_db(db_path: Path | str | None = None) -> None:
     """Create the table, indexes and WAL mode. Idempotent: safe to call at startup."""
+    # Imported lazily: detection.store imports db.connect_db, so a top-level import
+    # would be circular.
+    from backend.detection.store import init_signals_table
+
     with _connect(db_path) as conn:
         conn.execute(_SCHEMA)
         _migrate_columns(conn)
         conn.execute(PROCESSES_SCHEMA)
+        init_signals_table(conn)
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_processes_host_pid ON processes(host, pid, start_time)"
         )
@@ -178,6 +183,33 @@ def _flatten(event: Event) -> tuple[Any, ...]:
     )
 
 
+def insert_new_events(
+    events: Sequence[Event], db_path: Path | str | None = None
+) -> tuple[list[Event], int]:
+    """Like insert_events, but returns the newly inserted Event objects + duplicates.
+
+    The ingest endpoint uses this to run detection only on events that were really
+    stored (retries must not create duplicate signals or incidents).
+    """
+    if not events:
+        return [], 0
+
+    placeholders = ", ".join("?" for _ in EVENT_COLUMNS) + ", ?"
+    columns = ", ".join(EVENT_COLUMNS) + ", raw_json"
+    sql = f"INSERT OR IGNORE INTO events ({columns}) VALUES ({placeholders})"
+    inserted_events: list[Event] = []
+
+    with _connect(db_path) as conn:
+        conn.execute(PROCESSES_SCHEMA)
+        for event in events:
+            cursor = conn.execute(sql, _flatten(event))
+            if cursor.rowcount == 1:  # rowcount 0 means duplicate event_id: don't count twice
+                inserted_events.append(event)
+                upsert_process_event(conn, event)
+
+    return inserted_events, len(events) - len(inserted_events)
+
+
 def insert_events(
     events: Sequence[Event], db_path: Path | str | None = None
 ) -> tuple[int, int]:
@@ -186,23 +218,34 @@ def insert_events(
     INSERT OR IGNORE makes retries safe: an event_id already in the table is skipped,
     never duplicated and never an error. That is what lets the sender retry freely.
     """
-    if not events:
-        return 0, 0
+    inserted, duplicates = insert_new_events(events, db_path)
+    return len(inserted), duplicates
 
-    placeholders = ", ".join("?" for _ in EVENT_COLUMNS) + ", ?"
-    columns = ", ".join(EVENT_COLUMNS) + ", raw_json"
-    sql = f"INSERT OR IGNORE INTO events ({columns}) VALUES ({placeholders})"
-    inserted = 0
 
+def query_event_models(
+    *,
+    host: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    db_path: Path | str | None = None,
+) -> list[Event]:
+    """Reconstruct stored Events oldest first (for replay, export, ML training)."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    for column, value, operator in (("host", host, "="), ("ts", since, ">="), ("ts", until, "<=")):
+        if value is not None:
+            clauses.append(f"{column} {operator} ?")
+            params.append(value)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    sql = f"SELECT raw_json FROM events {where} ORDER BY ts ASC, rowid ASC"
+    events: list[Event] = []
     with _connect(db_path) as conn:
-        conn.execute(PROCESSES_SCHEMA)
-        for event in events:
-            cursor = conn.execute(sql, _flatten(event))
-            if cursor.rowcount == 1:  # rowcount 0 means duplicate event_id: don't count twice
-                inserted += 1
-                upsert_process_event(conn, event)
-
-    return inserted, len(events) - inserted
+        for row in conn.execute(sql, params):
+            try:
+                events.append(Event.model_validate_json(row["raw_json"]))
+            except ValueError:
+                continue
+    return events
 
 
 def query_events(

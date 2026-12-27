@@ -1,0 +1,16 @@
+id: R001
+title: Web server spawns a shell
+technique: T1505.003
+score: 0.85
+match:
+  type: process_exec
+  exe:
+  - '*/sh'
+  - '*/bash'
+  - '*/dash'
+  - '*/zsh'
+  parent_exe:
+  - '*/nginx'
+  - '*/apache2'
+  - '*/php-fpm*'
+  - '*/httpd'

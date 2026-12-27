@@ -1,0 +1,8 @@
+id: R017
+title: Shell history clearing
+technique: T1070.003
+score: 0.6
+match:
+  type: process_exec
+  cmdline_regex:
+  - (?:history\s+-c|rm\s+[^ ]*bash_history|truncate\s+[^ ]*bash_history|unset\s+HISTFILE)

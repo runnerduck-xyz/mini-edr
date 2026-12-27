@@ -1,0 +1,12 @@
+id: R007
+title: Python pty.spawn shell
+technique: T1059.006
+score: 0.85
+match:
+  type: process_exec
+  exe:
+  - '*/python'
+  - '*/python3'
+  - '*/python3.*'
+  cmdline_regex:
+  - pty\.spawn

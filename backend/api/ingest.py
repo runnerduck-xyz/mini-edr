@@ -12,10 +12,11 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from pydantic import ValidationError
 
 from agent.schema import Event, EventType
+from backend.detection.pipeline import run_detection
 from backend.enrichment import processes as enrichment
 from backend.storage import db
 
@@ -65,7 +66,7 @@ def _normalize_ts(name: str, value: str | None) -> str | None:
 
 
 @router.post("/ingest", dependencies=[Depends(require_api_key)])
-def ingest(payload: list[dict[str, Any]]) -> dict[str, Any]:
+def ingest(payload: list[dict[str, Any]], background_tasks: BackgroundTasks) -> dict[str, Any]:
     """Store a batch of events. Returns accepted (inserted), duplicates, rejected."""
     if len(payload) > MAX_BATCH:
         raise HTTPException(
@@ -80,8 +81,11 @@ def ingest(payload: list[dict[str, Any]]) -> dict[str, Any]:
         except ValidationError as exc:
             rejected.append({"index": index, "error": _format_validation_error(exc)})
 
-    accepted, duplicates = db.insert_events(events)
-    return {"accepted": accepted, "duplicates": duplicates, "rejected": rejected}
+    new_events, duplicates = db.insert_new_events(events)
+    if new_events:
+        # Detection runs after the response: one slow layer must not delay ingest.
+        background_tasks.add_task(run_detection, new_events)
+    return {"accepted": len(new_events), "duplicates": duplicates, "rejected": rejected}
 
 
 @router.get("/events", dependencies=[Depends(require_api_key)])

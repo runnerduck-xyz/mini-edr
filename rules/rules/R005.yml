@@ -1,0 +1,8 @@
+id: R005
+title: Reverse shell via /dev/tcp
+technique: T1059.004
+score: 0.9
+match:
+  type: process_exec
+  cmdline_regex:
+  - /dev/(?:tcp|udp)/

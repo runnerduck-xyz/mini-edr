@@ -1,0 +1,29 @@
+rule: R001
+positive:
+- type: process_exec
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  process:
+    pid: 4242
+    ppid: 1000
+    start_time: 1000.0
+    exe: /bin/bash
+    cmdline: bash -c whoami
+    user: alice
+    uid: 1000
+    parent_exe: /usr/sbin/nginx
+    parent_cmdline: /usr/sbin/nginx
+negative:
+- type: process_exec
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  process:
+    pid: 4242
+    ppid: 1000
+    start_time: 1000.0
+    exe: /bin/bash
+    cmdline: bash
+    user: alice
+    uid: 1000
+    parent_exe: /usr/bin/gnome-terminal
+    parent_cmdline: /usr/bin/gnome-terminal

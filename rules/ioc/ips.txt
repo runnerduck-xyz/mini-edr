@@ -1,0 +1,2 @@
+# Known-bad IPv4/IPv6 addresses, one per line.
+# Example: 203.0.113.66

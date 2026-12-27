@@ -1,0 +1,29 @@
+rule: R015
+positive:
+- type: process_exec
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  process:
+    pid: 4242
+    ppid: 1000
+    start_time: 1000.0
+    exe: /usr/bin/whoami
+    cmdline: whoami
+    user: alice
+    uid: 1000
+    parent_exe: null
+    parent_cmdline: null
+negative:
+- type: process_exec
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  process:
+    pid: 4242
+    ppid: 1000
+    start_time: 1000.0
+    exe: /usr/bin/ls
+    cmdline: ls -la
+    user: alice
+    uid: 1000
+    parent_exe: null
+    parent_cmdline: null

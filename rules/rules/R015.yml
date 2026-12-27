@@ -1,0 +1,10 @@
+id: R015
+title: Identity recon command
+technique: T1033
+score: 0.45
+match:
+  type: process_exec
+  exe:
+  - '*/whoami'
+  - '*/id'
+  - '*/uname'

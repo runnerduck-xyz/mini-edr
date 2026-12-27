@@ -1,0 +1,16 @@
+id: R012
+title: Account database or sudoers modification
+technique: T1098
+score: 0.8
+match:
+  type: file_change
+  path:
+  - /etc/passwd
+  - /etc/shadow
+  - /etc/sudoers
+  - /etc/sudoers.d/*
+  op:
+  - create
+  - modify
+  - delete
+  - rename

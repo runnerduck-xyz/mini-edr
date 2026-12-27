@@ -1,0 +1,11 @@
+id: R018
+title: Kernel module load or unload
+technique: T1547.006
+score: 0.75
+match:
+  type: process_exec
+  exe:
+  - '*/insmod'
+  - '*/modprobe'
+  - '*/rmmod'
+  - '*/depmod'

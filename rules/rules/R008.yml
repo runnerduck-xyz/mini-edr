@@ -1,0 +1,10 @@
+id: R008
+title: mkfifo reverse-shell plumbing
+technique: T1059.004
+score: 0.85
+match:
+  type: process_exec
+  exe:
+  - '*/mkfifo'
+  cmdline_regex:
+  - /tmp/|/dev/shm/

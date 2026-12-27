@@ -1,0 +1,17 @@
+rule: R009
+positive:
+- type: file_change
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  file:
+    pid: 4242
+    path: /etc/cron.d/backdoor
+    op: create
+negative:
+- type: file_change
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  file:
+    pid: 4242
+    path: /home/alice/cron.txt
+    op: modify

@@ -1,0 +1,17 @@
+rule: R012
+positive:
+- type: file_change
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  file:
+    pid: 4242
+    path: /etc/passwd
+    op: modify
+negative:
+- type: file_change
+  host: host-a
+  ts: '2026-12-14T15:00:00.000Z'
+  file:
+    pid: 4242
+    path: /etc/passwd.bak
+    op: modify

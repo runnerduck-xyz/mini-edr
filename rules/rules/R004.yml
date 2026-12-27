@@ -1,0 +1,10 @@
+id: R004
+title: chmod +x on temp file
+technique: T1222
+score: 0.65
+match:
+  type: process_exec
+  exe:
+  - '*/chmod'
+  cmdline_regex:
+  - chmod\s+[^ ]*\+x\s+.*(/tmp/|/dev/shm/|/var/tmp/)

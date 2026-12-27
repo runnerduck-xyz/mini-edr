@@ -1,0 +1,12 @@
+id: R021
+title: Netcat listener
+technique: T1095
+score: 0.7
+match:
+  type: process_exec
+  exe:
+  - '*/nc'
+  - '*/ncat'
+  - '*/netcat'
+  cmdline_regex:
+  - \s-[a-z]*l

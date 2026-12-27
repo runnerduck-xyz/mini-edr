@@ -1,0 +1,8 @@
+id: R003
+title: Downloaded script piped to shell
+technique: T1059.004
+score: 0.85
+match:
+  type: process_exec
+  cmdline_regex:
+  - (curl|wget)\b[^|]*\|\s*(?:(?:ba|da|z)?sh|python3?)\b

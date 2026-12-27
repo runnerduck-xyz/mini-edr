@@ -1,0 +1,2 @@
+# Known-bad domains, one per line (matched in command lines).
+# Example: evil.example

@@ -1,0 +1,12 @@
+id: R006
+title: Netcat executes a shell
+technique: T1059.004
+score: 0.9
+match:
+  type: process_exec
+  exe:
+  - '*/nc'
+  - '*/ncat'
+  - '*/netcat'
+  cmdline_regex:
+  - \s-[a-z]*e\s

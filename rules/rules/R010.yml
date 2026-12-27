@@ -1,0 +1,12 @@
+id: R010
+title: SSH authorized_keys modification
+technique: T1098.004
+score: 0.85
+match:
+  type: file_change
+  path:
+  - '*/.ssh/authorized_keys'
+  op:
+  - create
+  - modify
+  - rename

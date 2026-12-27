@@ -1,0 +1,15 @@
+id: R025
+title: Shell in web-server lineage
+technique: T1505.003
+score: 0.8
+match:
+  type: process_exec
+  exe:
+  - '*/sh'
+  - '*/bash'
+  - '*/dash'
+  - '*/zsh'
+  lineage_contains:
+  - nginx
+  - apache2
+  - php-fpm
