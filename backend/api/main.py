@@ -1,0 +1,38 @@
+"""HTTP API of the mini-edr backend.
+
+create_app() is a factory so tests can check the startup rules and build isolated apps.
+The module-level `app` is what uvicorn imports (`backend.api.main:app`).
+"""
+
+from __future__ import annotations
+
+import os
+
+from fastapi import FastAPI
+
+from backend.api.ingest import router as ingest_router
+from backend.storage import db
+
+
+def create_app() -> FastAPI:
+    # Refuse to start without the shared key: an unauthenticated ingest endpoint on a
+    # network address would let anyone inject fake telemetry.
+    if not os.environ.get("EDR_API_KEY"):
+        raise RuntimeError(
+            "EDR_API_KEY is not set; refusing to start the backend. "
+            "Export it (e.g. in .env or your shell) before running uvicorn."
+        )
+
+    app = FastAPI(title="mini-edr backend", version="0.2.0")
+    db.init_db()  # idempotent: creates table, indexes and WAL on first start
+
+    # Public liveness probe: no key, no database access.
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    app.include_router(ingest_router)
+    return app
+
+
+app = create_app()

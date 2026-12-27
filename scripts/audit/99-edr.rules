@@ -1,0 +1,5 @@
+# mini-edr execve audit rules (M3).
+# Log every execve/execveat on 64-bit and 32-bit binaries with key edr_exec.
+# The agent's AuditdProcessSensor filters on key="edr_exec".
+-a always,exit -F arch=b64 -S execve,execveat -k edr_exec
+-a always,exit -F arch=b32 -S execve,execveat -k edr_exec

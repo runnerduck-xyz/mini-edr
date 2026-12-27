@@ -1,0 +1,7 @@
+type=SYSCALL msg=audit(1766000005.100:2001): arch=c000003e syscall=59 success=yes exit=0 a0=7ffd00000000 a1=7ffd00000010 a2=7ffd00000020 a3=0 items=2 ppid=1 pid=4001 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts0 ses=3 comm="echo" exe="/usr/bin/echo" subj=unconfined key="edr_exec"
+type=SYSCALL msg=audit(1766000005.200:2002): arch=c000003e syscall=59 success=yes exit=0 a0=7ffd00000000 a1=7ffd00000010 a2=7ffd00000020 a3=0 items=2 ppid=1 pid=4002 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts0 ses=3 comm="uname" exe="/bin/uname" subj=unconfined key="edr_exec"
+type=EXECVE msg=audit(1766000005.100:2001): argc=2 a0="echo" a1="from_a"
+type=EXECVE msg=audit(1766000005.200:2002): argc=3 a0="uname" a1="-a" a2="from_b"
+type=CWD msg=audit(1766000005.100:2001): cwd="/tmp/a"
+type=PATH msg=audit(1766000005.200:2002): item=0 name="/bin/uname" inode=2 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL
+type=PATH msg=audit(1766000005.100:2001): item=0 name="/usr/bin/echo" inode=3 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL

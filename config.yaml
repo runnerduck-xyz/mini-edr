@@ -1,0 +1,32 @@
+# mini-edr configuration (M3: auditd exec sensor).
+
+# Name this host reports itself as. "auto" resolves to socket.gethostname().
+# Keep it stable: it is part of every event and of every process_key.
+host: "auto"
+
+# Where the agent sends events (the backend we run on the dev host).
+backend_url: "http://127.0.0.1:8000"
+
+# Seconds between sensor polls for slow sources (procfs snapshots, file scans).
+poll_interval: 2.0
+
+# Safety switch: responder only logs what it *would* do. An explicit --enforce
+# flag on the CLI is required to perform real actions.
+dry_run: true
+
+# Sender: flush when batch_size events are queued or flush_interval seconds passed.
+batch_size: 50
+flush_interval: 2.0
+
+# SQLite database (relative paths are resolved against this config file's folder).
+db_path: "data/edr.db"
+
+# Where batches are parked while the backend is unreachable; resent on the next flush.
+spool_dir: "data/agent_spool"
+
+# How process execution is detected: "psutil" (polling, works without root) or
+# "auditd" (audit execve rules; needs root and closes the polling blind spot).
+process_source: "psutil"
+
+# auditd log read by the auditd process sensor. Root-only; run the agent with sudo -E.
+audit_log_path: "/var/log/audit/audit.log"

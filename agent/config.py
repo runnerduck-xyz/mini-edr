@@ -1,0 +1,81 @@
+"""Load config.yaml. One place, so no component invents its own default path."""
+
+from __future__ import annotations
+
+import socket
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG_PATH = REPO_ROOT / "config.yaml"
+
+# Keys every component may rely on (SPEC.md section 2: nothing is hard-coded).
+REQUIRED_KEYS = (
+    "host",
+    "backend_url",
+    "poll_interval",
+    "dry_run",
+    "batch_size",
+    "flush_interval",
+    "db_path",
+    "spool_dir",
+)
+
+# These hold filesystem paths; relative values are anchored to the config file's folder
+# so running from another working directory never writes to the wrong place.
+PATH_KEYS = ("db_path", "spool_dir", "audit_log_path")
+
+# Optional keys with defaults (M3 keys stay optional so older configs still load).
+DEFAULTS: dict[str, Any] = {
+    "process_source": "psutil",
+    "audit_log_path": "/var/log/audit/audit.log",
+}
+PROCESS_SOURCES = ("psutil", "auditd")
+
+PLACEHOLDER_HOST = "REPLACE_WITH_HOSTNAME"
+
+
+def load_config(path: Path | str | None = None) -> dict[str, Any]:
+    """Read the YAML config, resolve `host: auto` and relative paths, validate keys."""
+    config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+
+    with config_path.open(encoding="utf-8") as handle:
+        config = yaml.safe_load(handle) or {}
+
+    missing = [key for key in REQUIRED_KEYS if key not in config]
+    if missing:
+        raise ValueError(f"{config_path} is missing required keys: {', '.join(missing)}")
+
+    host = str(config["host"]).strip()
+    if host == PLACEHOLDER_HOST:
+        raise ValueError(
+            f"{config_path}: host is still the placeholder '{PLACEHOLDER_HOST}'; "
+            "set it to a host name or 'auto'"
+        )
+    if host == "auto":
+        # WHY: the same config ships to the dev laptop and the victim VM; the hostname differs.
+        host = socket.gethostname()
+    if not host:
+        raise ValueError(f"{config_path}: host must not be empty")
+    config["host"] = host
+
+    for key, default in DEFAULTS.items():
+        config.setdefault(key, default)
+
+    process_source = str(config["process_source"])
+    if process_source not in PROCESS_SOURCES:
+        raise ValueError(
+            f"{config_path}: process_source must be one of {', '.join(PROCESS_SOURCES)}, "
+            f"got {process_source!r}"
+        )
+    config["process_source"] = process_source
+
+    for key in PATH_KEYS:
+        candidate = Path(str(config[key])).expanduser()
+        if not candidate.is_absolute():
+            candidate = config_path.resolve().parent / candidate
+        config[key] = str(candidate)
+
+    return config

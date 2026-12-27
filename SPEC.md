@@ -16,15 +16,21 @@ sensors -> normalizer -> Event -> sender -> backend /ingest -> storage -> enrich
 -> detection layers (each emits Signals) -> correlation (emits Incidents) -> policy -> response
 -> dashboard
 
-## 4. Event schema (schema_version "1.0"). DO NOT CHANGE WITHOUT ASKING.
+## 4. Event schema (schema_version "1.1"). DO NOT CHANGE WITHOUT ASKING.
+Schema 1.1 (M3): added optional `source` and `process.start_time_approx`.
+The backend still accepts "1.0" events (they have no source, start_time_approx=false).
 Common fields on every event:
-  schema_version: "1.0"
+  schema_version: "1.1"            # "1.0" still accepted on ingest
   event_id: uuid4 string
   host: string
   ts: ISO-8601 UTC with milliseconds
   type: "process_exec" | "net_connect" | "file_change" | "auth"
+  source: "psutil" | "auditd" | null   # which sensor produced the event (optional)
 Exactly one of these objects is filled, matching type:
-  process: {pid, ppid, start_time, exe, cmdline, user, uid, parent_exe, parent_cmdline}
+  process: {pid, ppid, start_time, start_time_approx, exe, cmdline, user, uid,
+            parent_exe, parent_cmdline}
+           # start_time_approx (default false): true when start_time is the exec
+           # timestamp because /proc/<pid> was gone before auditd's event was read
   net:     {pid, process_start_time, src_ip, src_port, dst_ip, dst_port, proto, direction}
   file:    {pid, path, op}        # op: create | modify | delete | rename
   auth:    {user, method, success, src_ip}

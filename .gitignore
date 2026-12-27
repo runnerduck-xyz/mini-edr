@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environments
+.venv/
+venv/
+
+# Secrets / local config overrides
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data and models are never committed
+data/
+data/agent_spool/
+models/
+*.pkl
+*.pt
+
+# Runtime SQLite state
+*.db
+*.db-wal
+*.db-shm

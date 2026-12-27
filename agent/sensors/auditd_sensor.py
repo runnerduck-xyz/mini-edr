@@ -1,0 +1,239 @@
+"""auditd process sensor: turns execve audit records into process_exec events.
+
+Polling /proc every few seconds misses short-lived commands (`ls`, `true`, shell
+one-liners). The kernel's audit subsystem emits one record per execve call, so auditd
+sees every exec no matter how fast the process exits.
+
+This sensor tails the configured audit log file:
+- starts at the end of the file by default (old lines are not replayed),
+- keeps the inode + byte offset and a partial-line buffer,
+- handles log rotation (rename+create or truncate),
+- never parses a line without a trailing newline.
+"""
+
+from __future__ import annotations
+
+import os
+import pwd
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from agent.schema import Event
+from agent.sensors.audit_parser import (
+    RecordGrouper,
+    build_exec_event,
+    classify_group,
+    parse_line,
+)
+from agent.sensors.base import Sensor
+from agent.sensors.process_sensor import read_start_time
+
+DEFAULT_AUDIT_LOG = "/var/log/audit/audit.log"
+
+
+def read_proc_exe(pid: int) -> str | None:
+    try:
+        return os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        return None  # parent gone or not readable
+
+
+def read_proc_cmdline(pid: int) -> str | None:
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            raw = handle.read()
+    except OSError:
+        return None
+    parts = [part.decode("utf-8", errors="replace") for part in raw.split(b"\0") if part]
+    return " ".join(parts) if parts else None
+
+
+def uid_to_username(uid: int | None) -> str | None:
+    """Map a uid to a user name; fall back to the numeric uid as a string."""
+    if uid is None:
+        return None
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+class AuditdProcessSensor(Sensor):
+    """Emits one process_exec event per successful edr_exec execve audit event."""
+
+    def __init__(
+        self,
+        host: str,
+        log_path: Path | str = DEFAULT_AUDIT_LOG,
+        from_start: bool = False,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(host)
+        self.log_path = Path(log_path)
+        self.from_start = from_start
+        self._clock = clock
+
+        self._file: BinaryIO | None = None
+        self._inode: int | None = None
+        self._offset = 0
+        self._buffer = b""  # bytes of an incomplete line waiting for its newline
+        self._grouper = RecordGrouper()
+
+        # Counters exposed through stats().
+        self._parse_errors = 0
+        self._skipped_failed_exec = 0
+        self._skipped_other_key = 0
+
+    def stats(self) -> dict[str, int]:
+        return {
+            "parse_errors": self._parse_errors,
+            "skipped_failed_exec": self._skipped_failed_exec,
+            "skipped_other_key": self._skipped_other_key,
+        }
+
+    # ---- log file handling ---------------------------------------------------------
+
+    def _log_error(self, exc: OSError) -> PermissionError:
+        return PermissionError(
+            f"cannot read audit log {self.log_path}: {exc}. "
+            "Run the agent with sudo -E (scripts/run_agent_root.sh) so the audit log "
+            "is readable."
+        )
+
+    def _open_log(self, *, from_end: bool) -> None:
+        try:
+            handle = open(self.log_path, "rb")
+            stat = os.fstat(handle.fileno())
+        except OSError as exc:
+            raise self._log_error(exc) from exc
+        if from_end:
+            handle.seek(0, os.SEEK_END)
+        self._file = handle
+        self._inode = stat.st_ino
+        self._offset = handle.tell()
+        self._buffer = b""
+
+    def _consume(self, data: bytes) -> list[str]:
+        """Add bytes to the buffer and return only complete lines (newline terminated)."""
+        if not data:
+            return []
+        self._buffer += data
+        parts = self._buffer.split(b"\n")
+        self._buffer = parts.pop()  # trailing bytes without newline stay for next poll
+        return [part.decode("utf-8", errors="replace").rstrip("\r") for part in parts]
+
+    def _read_from_current(self) -> list[str]:
+        if self._file is None:
+            return []
+        self._file.seek(self._offset)
+        data = self._file.read()
+        self._offset = self._file.tell()
+        return self._consume(data)
+
+    def _finish_old_file(self) -> list[str]:
+        """Read what was appended to the rotated-away file; drop an unfinishable tail."""
+        lines = self._read_from_current()
+        self._buffer = b""
+        return lines
+
+    def _read_new_lines(self) -> list[str]:
+        try:
+            stat = os.stat(self.log_path)
+        except OSError as exc:
+            raise self._log_error(exc) from exc
+
+        if self._file is None:
+            self._open_log(from_end=not self.from_start)
+            return self._read_from_current()
+
+        if stat.st_ino != self._inode:
+            # Rotation (rename + new file): finish the old handle, then read new file.
+            old_lines = self._finish_old_file()
+            self._file.close()
+            self._file = None
+            self._open_log(from_end=False)
+            new_lines = self._read_from_current()
+            return old_lines + new_lines
+
+        if stat.st_size < self._offset:
+            # Truncated in place (copytruncate): start again from the top.
+            self._file.seek(0)
+            self._offset = 0
+            self._buffer = b""
+
+        return self._read_from_current()
+
+    # ---- record -> event -----------------------------------------------------------
+
+    def _group_to_event(self, group: list[dict[str, Any]]) -> Event | None:
+        status = classify_group(group)
+        if status == "other_key":
+            self._skipped_other_key += 1
+            return None
+        if status == "failed_exec":
+            self._skipped_failed_exec += 1
+            return None
+        if status == "incomplete":
+            self._parse_errors += 1
+            return None
+
+        syscall = next(record for record in group if record["type"] == "SYSCALL")
+        fields = syscall["fields"]
+        try:
+            pid = int(fields["pid"])
+            ppid = int(fields["ppid"])
+        except (KeyError, ValueError):
+            self._parse_errors += 1
+            return None
+
+        try:
+            uid: int | None = int(fields["uid"])
+        except (KeyError, ValueError):
+            uid = None
+
+        # Look up the live process start time with the same psutil code path as
+        # ProcessSensor; if it already exited, build_exec_event falls back to the
+        # audit timestamp and marks start_time_approx=True.
+        start_time = read_start_time(pid)
+        event = build_exec_event(
+            group,
+            self.host,
+            user=uid_to_username(uid),
+            start_time=start_time,
+            start_time_approx=start_time is None,
+            parent_exe=read_proc_exe(ppid),
+            parent_cmdline=read_proc_cmdline(ppid),
+        )
+        if event is None:
+            self._parse_errors += 1
+            return None
+        return event
+
+    # ---- Sensor interface ----------------------------------------------------------
+
+    def poll(self) -> list[Event]:
+        now = self._clock()
+        events: list[Event] = []
+
+        for line in self._read_new_lines():
+            if not line.strip():
+                continue
+            try:
+                record = parse_line(line)
+            except (ValueError, KeyError, TypeError):
+                self._parse_errors += 1
+                continue
+            for group in self._grouper.feed(record, now):
+                event = self._group_to_event(group)
+                if event is not None:
+                    events.append(event)
+
+        for group in self._grouper.flush_expired(now):
+            event = self._group_to_event(group)
+            if event is not None:
+                events.append(event)
+
+        return events

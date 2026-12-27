@@ -1,0 +1,2 @@
+type=SYSCALL msg=audit(1766000003.500:1003): arch=c000003e syscall=59 success=no exit=0 a0=7ffd00000000 a1=7ffd00000010 a2=7ffd00000020 a3=0 items=2 ppid=1 pid=3001 auid=0 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts0 ses=3 comm="ls" exe=2f6e6f6e6578697374656e742f62696e subj=unconfined key="edr_exec"
+type=EXECVE msg=audit(1766000003.500:1003): argc=1 a0="/nonexistent/bin"

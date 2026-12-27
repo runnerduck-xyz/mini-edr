@@ -20,7 +20,7 @@ Single developer who must understand everything. Follow these rules always.
 12. Every milestone ends with a notebook notebooks/Mx_<name>.ipynb that: explains the milestone in plain words
     (markdown cells), imports and runs the real code, shows real output (tables, plots), and ends with a
     "What to understand" cell. No infinite loops: live collection uses a time limit (e.g. 20 seconds).
-13. ML work (exploration, features, training, evaluation) is done in notebooks under notebooks/ml/. Reusable code goes
+13. ML work (exploration, features, training, evaluation) is done in notebooks under notebooks/modeling/. Reusable code goes
     in ml/*.py. Trained models are saved to models/ (gitignored) with a metadata JSON (data ID, features, metrics).
 14. After EVERY task, update HISTORY.md: Current status, Milestone log, and any Data/Model/Experiment entries.
     Never delete old entries. Record sha256 for datasets and models.

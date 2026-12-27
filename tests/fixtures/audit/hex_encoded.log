@@ -1,0 +1,4 @@
+type=SYSCALL msg=audit(1766000001.250:1001): arch=c000003e syscall=59 success=yes exit=0 a0=7ffd00000000 a1=7ffd00000010 a2=7ffd00000020 a3=0 items=2 ppid=2000 pid=2001 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts0 ses=3 comm=636174 exe=2f62696e2f636174 subj=unconfined key="edr_exec"
+type=EXECVE msg=audit(1766000001.250:1001): argc=3 a0=636174 a1=68656c6c6f20776f726c64 a2=2f6574632f706173737764
+type=CWD msg=audit(1766000001.250:1001): cwd=2f746d70
+type=PATH msg=audit(1766000001.250:1001): item=0 name=2f62696e2f636174 inode=1 dev=08:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL

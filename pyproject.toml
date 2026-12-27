@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mini-edr"
+version = "0.0.1"
+description = "A small Linux EDR: endpoint agent, layered detection backend and response."
+readme = "README.md"
+requires-python = ">=3.11"
+# Runtime dependencies are pinned in requirements.txt (single source of truth).
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[tool.setuptools]
+# Explicit list: the repo has data-only top-level folders (rules/, eval/, ...)
+# that setuptools auto-discovery would otherwise try to treat as packages.
+packages = [
+    "agent",
+    "agent.sensors",
+    "backend",
+    "backend.api",
+    "backend.storage",
+    "backend.enrichment",
+    "backend.detection",
+    "backend.correlation",
+    "backend.policy",
+    "ml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "audit: integration test needing root and the auditd edr_exec rules installed",
+]
