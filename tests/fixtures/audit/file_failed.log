@@ -1,0 +1,2 @@
+type=SYSCALL msg=audit(1766001004.500:2004): arch=c000003e syscall=257 success=no exit=-13 a0=ffffff9c a1=7ffd a2=441 a3=1b6 items=2 ppid=1 pid=4325 auid=1000 uid=1000 gid=1000 euid=1000 comm="vim" exe="/usr/bin/vim" key="edr_file"
+type=PATH msg=audit(1766001004.500:2004): item=0 name="/etc/shadow" inode=0 dev=08:01 mode=0100640 ouid=0 ogid=42 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0

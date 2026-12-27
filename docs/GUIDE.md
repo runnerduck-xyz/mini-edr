@@ -40,3 +40,37 @@ API endpoints (all need `X-API-Key`):
 `ancestors` (root first), a readable `lineage` such as `systemd(1) > sshd(812) > bash(2201)`,
 `parent_known` (false when the parent cannot be established), and `depth` (number of
 ancestors). The tree endpoint nests `{process, children}`.
+
+## S5: File telemetry
+
+**What it does.** auditd watches important files and configuration directories (`file_watch`
+in `config.yaml`, default `/etc/passwd`, `/etc/shadow`, `/etc/sudoers`, cron/systemd
+paths, SSH directories, `/tmp/edr_sandbox`) with `-p wa -k edr_file`. `scripts/audit/
+generate_file_rules.py` expands globs such as `/home/*/.ssh` to paths that actually
+exist and writes `scripts/audit/98-edr-files.rules`. Regenerate it on each host before
+installing rules:
+
+```bash
+python scripts/audit/generate_file_rules.py
+sudo scripts/audit/install_rules.sh     # copies both 99-edr.rules and 98-edr-files.rules
+sudo scripts/audit/remove_rules.sh
+```
+
+The auditd sensor turns `SYSCALL` + `PATH` groups with key `edr_file` into
+`file_change` events (`pid`, `path`, `op`, `source: "auditd"`). `op` comes from audit
+nametypes: `CREATE` -> create, `DELETE` -> delete, `NORMAL` -> modify; a rename (both
+DELETE and CREATE in the same group) becomes one `rename` event on the destination path.
+`PARENT` records (the containing directory) are ignored. Failed syscalls are skipped.
+The backend resolves `file_change.pid` to a process row with `resolve_process` during
+enrichment.
+
+**How to run / test.**
+
+```bash
+pytest -q tests/test_file_telemetry.py
+python -m agent.run_sensors --process-source auditd --duration 20   # as root, real watches
+```
+
+**How to read the output.** JSONL lines with `type: "file_change"` and
+`file: {pid, path, op}`. With `GET /events?enriched=true` each file event carries the
+resolved `process` and its `lineage`.

@@ -85,3 +85,12 @@ unknown). Cycle guard and depth cap 12.
 
 `resolve_process(host, pid, ts)` resolves events without a process_key (file_change,
 unmatched net) to the process row with that pid whose start_time <= ts (+0.5s).
+
+## 12. File telemetry (S5)
+auditd rules generated from config `file_watch` watch paths with `-p wa -k edr_file`
+(script `scripts/audit/generate_file_rules.py` -> `scripts/audit/98-edr-files.rules`).
+The audit parser turns SYSCALL+PATH groups with key `edr_file` into `file_change`
+events (source `auditd`): CREATE->create, DELETE->delete, NORMAL->modify, and a
+group containing both DELETE and CREATE (rename) becomes one `rename` event on the
+destination path. PARENT paths and failed syscalls are skipped. Process resolution
+uses `resolve_process(host, pid, ts)` during enrichment.

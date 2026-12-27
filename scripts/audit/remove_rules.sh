@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remove the mini-edr audit rules installed by install_rules.sh.
-# Only touches /etc/audit/rules.d/99-edr.rules and reloads audit rules.
+# Only touches /etc/audit/rules.d/99-edr.rules and 98-edr-files.rules and reloads audit rules.
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -9,14 +9,15 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 DEST="/etc/audit/rules.d/99-edr.rules"
+FILES_DEST="/etc/audit/rules.d/98-edr-files.rules"
 
 echo "mini-edr audit rule remover:"
-echo "  1. remove $DEST"
+echo "  1. remove $DEST and $FILES_DEST"
 echo "  2. reload audit rules with: augenrules --load"
 echo "  3. show audit status and loaded rules (auditctl -s, auditctl -l)"
 echo "Nothing else on this system is changed."
 
-rm -f "$DEST"
+rm -f "$DEST" "$FILES_DEST"
 
 enabled="$(auditctl -s 2>/dev/null | awk '$1 == "enabled" {print $2}')"
 if [ "$enabled" = "2" ]; then

@@ -24,10 +24,11 @@ from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from agent.schema import Event, ProcessInfo, new_event
+from agent.schema import Event, FileInfo, FileOp, ProcessInfo, new_event
 
 GROUP_TIMEOUT_SECONDS = 0.300
 TARGET_KEY = "edr_exec"
+FILE_TARGET_KEY = "edr_file"
 
 _HEADER_RE = re.compile(
     r"^type=(\S+)\s+msg=audit\((\d+(?:\.\d+)?):(\d+)\):\s*(.*)$"
@@ -38,7 +39,7 @@ _HEX_RE = re.compile(r"^[0-9A-Fa-f]+$")
 # Only these fields carry untrusted strings that auditd hex-encodes when unquoted.
 _HEX_TEXT_FIELDS = {"exe", "comm", "cwd", "name", "proctitle"}
 
-GroupStatus = Literal["ok", "failed_exec", "other_key", "incomplete"]
+GroupStatus = Literal["ok", "failed_exec", "failed_file", "other_key", "incomplete"]
 
 
 def _decode_hex(value: str) -> str:
@@ -255,13 +256,21 @@ def build_exec_event(
 
 
 def _group_is_ready(records: Sequence[dict[str, Any]]) -> bool:
-    """A group has both the syscall and the argv record (so a serial change can close it).
+    """A group has the records needed to build its event (so a serial change can close it).
 
     Why not close on every serial change: two processes can interleave records in the
     log (A SYSCALL, B SYSCALL, A EXECVE, B EXECVE). Closing a half-read group on the
     first different serial would lose both events.
     """
-    return _find_record(records, "SYSCALL") is not None and _find_record(records, "EXECVE") is not None
+    syscall = _find_record(records, "SYSCALL")
+    if syscall is None:
+        return False
+    key = syscall["fields"].get("key")
+    if key == TARGET_KEY:
+        return _find_record(records, "EXECVE") is not None
+    if key == FILE_TARGET_KEY:
+        return _find_record(records, "PATH") is not None
+    return _find_record(records, "EXECVE") is not None
 
 
 class RecordGrouper:
@@ -331,3 +340,74 @@ def group_records(
     completed.extend(grouper.flush_expired(clock()))
     completed.extend(grouper.flush_all())
     return completed
+
+
+def classify_file_group(group: Sequence[dict[str, Any]]) -> GroupStatus:
+    """Why a group should be skipped, or "ok" if it is a watched file event."""
+    syscall = _find_record(group, "SYSCALL")
+    if syscall is None:
+        return "incomplete"
+    fields = syscall["fields"]
+    if fields.get("key") != FILE_TARGET_KEY:
+        return "other_key"
+    if fields.get("success") != "yes":
+        return "failed_file"
+    paths = [
+        r for r in group
+        if r["type"] == "PATH" and r["fields"].get("nametype") != "PARENT"
+    ]
+    if not paths:
+        return "incomplete"
+    return "ok"
+
+
+def build_file_events(group: Sequence[dict[str, Any]], host: str = "test-host") -> list[Event]:
+    """Turn one grouped edr_file audit event into file_change Event(s).
+
+    auditd marks a PATH record with nametype CREATE, DELETE, NORMAL, or PARENT.
+    PARENT is the containing directory, not the changed file, so it is skipped.
+    A rename shows up as a DELETE of the old name plus a CREATE of the new name in the
+    same group; that becomes one event on the new path with op=rename.
+    """
+    if classify_file_group(group) != "ok":
+        return []
+    syscall = _find_record(group, "SYSCALL")
+    assert syscall is not None
+    fields = syscall["fields"]
+    pid = _parse_int(fields.get("pid"))
+    if pid is None:
+        return []
+    timestamp = audit_ts_to_iso(syscall["ts"])
+
+    paths: list[tuple[str, str]] = []
+    for record in group:
+        if record["type"] != "PATH":
+            continue
+        path_fields = record["fields"]
+        nametype = path_fields.get("nametype", "NORMAL")
+        if nametype == "PARENT":
+            continue
+        name = path_fields.get("name")
+        if not name:
+            continue
+        paths.append((name, nametype))
+
+    if not paths:
+        return []
+
+    events: list[Event] = []
+    nametypes = {nametype for _, nametype in paths}
+    if "CREATE" in nametypes and "DELETE" in nametypes:
+        # Rename: keep the destination path; the old name was the source.
+        target = next(name for name, nametype in paths if nametype == "CREATE")
+        entries: list[tuple[str, FileOp]] = [(target, "rename")]
+    else:
+        op_map: dict[str, FileOp] = {"CREATE": "create", "DELETE": "delete"}
+        entries = [(name, op_map.get(nametype, "modify")) for name, nametype in paths]
+
+    for path, op in entries:
+        info = FileInfo(pid=pid, path=path, op=op)
+        events.append(
+            new_event(host, "file_change", ts=timestamp, source="auditd", file=info)
+        )
+    return events

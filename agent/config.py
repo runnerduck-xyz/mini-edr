@@ -28,9 +28,25 @@ REQUIRED_KEYS = (
 PATH_KEYS = ("db_path", "spool_dir", "audit_log_path")
 
 # Optional keys with defaults (M3 keys stay optional so older configs still load).
+DEFAULT_FILE_WATCH = [
+    "/etc/passwd",
+    "/etc/shadow",
+    "/etc/sudoers",
+    "/etc/sudoers.d",
+    "/etc/cron.d",
+    "/etc/crontab",
+    "/etc/cron.daily",
+    "/var/spool/cron",
+    "/etc/systemd/system",
+    "/root/.ssh",
+    "/home/*/.ssh",
+    "/tmp/edr_sandbox",
+]
+
 DEFAULTS: dict[str, Any] = {
     "process_source": "psutil",
     "audit_log_path": "/var/log/audit/audit.log",
+    "file_watch": list(DEFAULT_FILE_WATCH),
 }
 PROCESS_SOURCES = ("psutil", "auditd")
 

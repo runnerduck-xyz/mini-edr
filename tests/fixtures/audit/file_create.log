@@ -1,0 +1,4 @@
+type=SYSCALL msg=audit(1766001001.200:2001): arch=c000003e syscall=257 success=yes exit=3 a0=ffffff9c a1=7ffd a2=241 a3=1b6 items=2 ppid=1 pid=4322 auid=1000 uid=1000 gid=1000 euid=1000 comm="touch" exe="/usr/bin/touch" key="edr_file"
+type=PATH msg=audit(1766001001.200:2001): item=0 name="/tmp/edr_sandbox/new.sh" inode=0 dev=08:01 mode=0100644 ouid=1000 ogid=1000 nametype=CREATE cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0
+type=PATH msg=audit(1766001001.200:2001): item=1 name="/tmp/edr_sandbox" inode=99 dev=08:01 mode=040755 ouid=1000 ogid=1000 nametype=PARENT cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0
+type=EOE msg=audit(1766001001.200:2001):

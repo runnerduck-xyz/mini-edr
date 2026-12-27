@@ -1,0 +1,5 @@
+type=SYSCALL msg=audit(1766001003.400:2003): arch=c000003e syscall=82 success=yes exit=0 a0=7ffd a1=7ffe a2=0 a3=0 items=3 ppid=1 pid=4324 auid=1000 uid=1000 gid=1000 euid=1000 comm="mv" exe="/usr/bin/mv" key="edr_file"
+type=PATH msg=audit(1766001003.400:2003): item=0 name="/tmp/edr_sandbox/a.sh" inode=101 dev=08:01 mode=0100644 ouid=1000 ogid=1000 nametype=DELETE cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0
+type=PATH msg=audit(1766001003.400:2003): item=1 name="/tmp/edr_sandbox/b.sh" inode=101 dev=08:01 mode=0100644 ouid=1000 ogid=1000 nametype=CREATE cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0
+type=PATH msg=audit(1766001003.400:2003): item=2 name="/tmp/edr_sandbox" inode=99 dev=08:01 mode=040755 ouid=1000 ogid=1000 nametype=PARENT cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0
+type=EOE msg=audit(1766001003.400:2003):

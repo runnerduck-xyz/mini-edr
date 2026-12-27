@@ -30,3 +30,20 @@ process_source: "psutil"
 
 # auditd log read by the auditd process sensor. Root-only; run the agent with sudo -E.
 audit_log_path: "/var/log/audit/audit.log"
+
+# S5: paths watched for writes/attribute changes by auditd (key edr_file).
+# Globs such as /home/*/.ssh are expanded to existing directories when
+# scripts/audit/generate_file_rules.py builds 98-edr-files.rules.
+file_watch:
+  - /etc/passwd
+  - /etc/shadow
+  - /etc/sudoers
+  - /etc/sudoers.d
+  - /etc/cron.d
+  - /etc/crontab
+  - /etc/cron.daily
+  - /var/spool/cron
+  - /etc/systemd/system
+  - /root/.ssh
+  - /home/*/.ssh
+  - /tmp/edr_sandbox

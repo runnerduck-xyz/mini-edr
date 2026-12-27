@@ -1,0 +1,3 @@
+type=SYSCALL msg=audit(1766001005.600:2005): arch=c000003e syscall=257 success=yes exit=3 a0=ffffff9c a1=7ffd a2=241 a3=1b6 items=2 ppid=1 pid=4326 auid=1000 uid=1000 gid=1000 euid=1000 comm="touch" exe="/usr/bin/touch" key="edr_file"
+type=PATH msg=audit(1766001005.600:2005): item=0 name=2F746D702F6564725F73616E64626F782F68656C6C6F20776F726C64 nametype=CREATE
+type=EOE msg=audit(1766001005.600:2005):

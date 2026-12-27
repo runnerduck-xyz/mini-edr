@@ -23,8 +23,11 @@ from typing import Any, BinaryIO
 from agent.hashing import hash_file_cached
 from agent.schema import Event
 from agent.sensors.audit_parser import (
+    FILE_TARGET_KEY,
     RecordGrouper,
     build_exec_event,
+    build_file_events,
+    classify_file_group,
     classify_group,
     parse_line,
 )
@@ -172,17 +175,33 @@ class AuditdProcessSensor(Sensor):
 
     # ---- record -> event -----------------------------------------------------------
 
-    def _group_to_event(self, group: list[dict[str, Any]]) -> Event | None:
+    def _group_to_events(self, group: list[dict[str, Any]]) -> list[Event]:
+        syscall = next((r for r in group if r["type"] == "SYSCALL"), None)
+        if syscall is not None and syscall["fields"].get("key") == FILE_TARGET_KEY:
+            status = classify_file_group(group)
+            if status == "failed_file":
+                self._skipped_failed_exec += 1
+                return []
+            if status == "incomplete":
+                self._parse_errors += 1
+                return []
+            if status != "ok":
+                self._skipped_other_key += 1
+                return []
+            return build_file_events(group, self.host)
+        return self._group_to_exec_event(group)
+
+    def _group_to_exec_event(self, group: list[dict[str, Any]]) -> list[Event]:
         status = classify_group(group)
         if status == "other_key":
             self._skipped_other_key += 1
-            return None
-        if status == "failed_exec":
+            return []
+        if status in ("failed_exec", "failed_file"):
             self._skipped_failed_exec += 1
-            return None
+            return []
         if status == "incomplete":
             self._parse_errors += 1
-            return None
+            return []
 
         syscall = next(record for record in group if record["type"] == "SYSCALL")
         fields = syscall["fields"]
@@ -191,7 +210,7 @@ class AuditdProcessSensor(Sensor):
             ppid = int(fields["ppid"])
         except (KeyError, ValueError):
             self._parse_errors += 1
-            return None
+            return []
 
         try:
             uid: int | None = int(fields["uid"])
@@ -213,10 +232,10 @@ class AuditdProcessSensor(Sensor):
         )
         if event is None:
             self._parse_errors += 1
-            return None
+            return []
         if event.process is not None:
             event.process.exe_sha256 = hash_file_cached(event.process.exe)
-        return event
+        return [event]
 
     # ---- Sensor interface ----------------------------------------------------------
 
@@ -239,13 +258,9 @@ class AuditdProcessSensor(Sensor):
                 self._parse_errors += 1
                 continue
             for group in self._grouper.feed(record, now):
-                event = self._group_to_event(group)
-                if event is not None:
-                    events.append(event)
+                events.extend(self._group_to_events(group))
 
         for group in self._grouper.flush_expired(now):
-            event = self._group_to_event(group)
-            if event is not None:
-                events.append(event)
+            events.extend(self._group_to_events(group))
 
         return events

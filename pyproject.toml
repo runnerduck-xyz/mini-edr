@@ -28,6 +28,8 @@ packages = [
     "backend.correlation",
     "backend.policy",
     "ml",
+    "scripts",
+    "scripts.audit",
 ]
 
 [tool.pytest.ini_options]
