@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 import pytest
@@ -87,6 +88,47 @@ def test_weak_pending_signals_merge_when_threshold_reached(tmp_path: Path) -> No
     assert {s["signal_id"] for s in incident["signals"]} == {first.signal_id, second.signal_id}
     assert incident["risk_score"] == pytest.approx(1 - (1 - 0.45) * (1 - 0.81))
     assert {s["incident_id"] for s in query_signals(db_path=db_file)} == {incident_ids[0]}
+
+
+def test_incident_detail_signal_evidence_uuid_list(db_path: Path) -> None:
+    """Regression: pending stored signals must keep evidence UUIDs as a list."""
+    ev1, ev2 = str(uuid.uuid4()), str(uuid.uuid4())
+    first = make_signal(
+        layer="rule",
+        rule_id="R001",
+        host="h1",
+        ts="2026-12-14T15:00:00.000Z",
+        process_key="h1:100:1000.000",
+        score=0.5,
+        technique_id="T1505.003",
+        reason="first rule fired",
+        evidence_event_ids=[ev1],
+    )
+    second = make_signal(
+        layer="rule",
+        rule_id="R002",
+        host="h1",
+        ts="2026-12-14T15:00:30.000Z",
+        process_key="h1:100:1000.000",
+        score=0.95,
+        technique_id="T1059.004",
+        reason="second rule fired",
+        evidence_event_ids=[ev2],
+    )
+    roots = {first.signal_id: "root", second.signal_id: "root"}
+    insert_signals([first, second], tree_roots=roots, db_path=db_path)
+    incident_ids = engine.correlate_signals([first, second], roots, db_path=db_path)
+    assert len(incident_ids) == 1
+
+    detail = client.get(f"/incidents/{incident_ids[0]}", headers=HEADERS).json()
+    evidence = {
+        s["signal_id"]: s["evidence_event_ids"] for s in detail["signals"]
+    }
+    assert evidence[first.signal_id] == [ev1]
+    assert evidence[second.signal_id] == [ev2]
+    for ids in evidence.values():
+        for event_id in ids:
+            assert str(uuid.UUID(event_id)) == event_id
 
 
 def test_grouping_by_host_tree_and_window(tmp_path: Path) -> None:

@@ -2,15 +2,16 @@
 
 ## Current status
 - Last updated: 2026-12-28
-- Milestone in progress: F1.1–F1.10 hardening fix pass
-- Last completed: E1 (CUDA torch build + device selection + benchmark) — 271 passed, 1 skipped
-- Next: F1.1 signal evidence JSON decode, then F1.2–F1.10
+- Milestone in progress: F1.2–F1.10 hardening fix pass
+- Last completed: F1.1 (signal evidence JSON decode) — tests green
+- Next: F1.2 ML threshold defaults + session split/calibration
 
-E1 DONE; F1.1–F1.10 pending
+E1, F1.1 DONE; F1.2–F1.10 pending
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-28 | F1.1 signal evidence JSON decode fix | `backend/detection/store.py` `_decode_id_list` decodes JSON-text `evidence_event_ids` in both `row_to_signal` and `signal_from_row` (previously pending signals merged into incidents turned the JSON string into a char list); regression test `test_incident_detail_signal_evidence_uuid_list` checks incident detail keeps evidence UUID list; audited other JSON-text columns (`correlation/store.py`, `policy/store.py`, `heartbeat.py`) — already decoded in their `row_to_*` helpers | tests green |
 | 2026-12-28 | E1 CUDA torch build + GPU training | `requirements.txt` now pins CUDA 12.6 wheel `torch==2.14.1+cu126` (extra index `cu126`); new documented CPU fallback `requirements-cpu.txt` (`torch==2.14.1+cpu`, identical other pins); `ml/seq.py` `resolve_device(auto|cpu|cuda)` (auto picks cuda when available, explicit cuda raises clear error); `ml/train.py` `--device` flag, `runtime_metadata()` records `device`/`torch_version`/`torch_cuda_version`/`cuda_available` in iforest + seq metadata; `ml/benchmark.py` + `scripts/benchmark_seq.py` (CPU vs CUDA wall time + `torch.cuda.max_memory_allocated`); `@pytest.mark.gpu` marked test skipped without CUDA; GUIDE E1 section | 271 passed, 1 skipped; host torch 2.14.1+cu126, CUDA available, RTX 3070 Laptop; `pip check` clean; benchmark CPU 0.8910 s vs CUDA 0.1838 s, peak 25.18 MiB |
 | 2026-12-27 | S11 Streamlit dashboard | `dashboard/client.py` APIClient (httpx, `EDR_API_KEY` header, `EDR_BACKEND_URL`), `dashboard/helpers.py` (networkx+plotly process tree), `dashboard/app.py` and pages `overview`, `incidents` (timeline/signals/tree/ATT&CK/responses/Approve), `process_explorer` (search+lineage+tree), `coverage` (ATT&CK x layer heatmap), `ml_view` (score histogram vs threshold), `system_health` (heartbeat/spool/sensor stats); pinned `streamlit==1.69.0`, `plotly==7.3.0`, `networkx==3.7` and `pyarrow==26.0.1` (store requirement `<27`); pyproject packages dashboard + dashboard.pages; tests `test_dashboard.py` (page imports, MockTransport client coverage, helper tests); GUIDE/SPEC updated | 266 passed, 1 skipped |
 | 2026-12-27 | S10 policy + responder + heartbeat | `backend/policy/` (thresholds log/alert/respond, action selection kill/quarantine/isolate, allowlist exe/users/rule_ids, approval/auto mode, deterministic `responses` store); `backend/api/responses.py` (`GET /responses`, `/responses/pending`, `/responses/{id}`, approve, result), `commands.py` (`GET /commands?host=`), `heartbeat.py` (`POST/GET /heartbeat(s)`, `heartbeats` table); pipeline applies policy to touched incidents; `agent/responder.py` (DRY-RUN default, `--enforce`, `/proc` start-time kill guard, quarantine move+chmod 000+log, nft isolate ruleset + auto-revert + `--i-understand`, command poll/result post); `agent/heartbeat.py` (sender + CLI); `run_sensors --send --heartbeat`; config keys; `rules/allowlist.yml`; `scripts/demo_s10.py`; tests `test_policy.py`, `test_responder.py`, `test_heartbeat.py`; GUIDE/SPEC updated | 256 passed, 1 skipped |

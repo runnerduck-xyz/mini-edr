@@ -92,13 +92,24 @@ def insert_signals(
     return inserted
 
 
+def _decode_id_list(raw: Any) -> list[str]:
+    """Decode the JSON-text evidence list (tolerates rows already decoded)."""
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "[]")
+        except (TypeError, ValueError):
+            return []
+    if not isinstance(raw, list):
+        return []
+    return [str(item) for item in raw]
+
+
 def row_to_signal(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     data = dict(row)
     data["score"] = float(data["score"])
-    try:
-        data["evidence_event_ids"] = json.loads(data["evidence_event_ids"] or "[]")
-    except (TypeError, ValueError):
-        data["evidence_event_ids"] = []
+    data["evidence_event_ids"] = _decode_id_list(data.get("evidence_event_ids"))
     return data
 
 
@@ -151,5 +162,7 @@ def signal_from_row(row: dict[str, Any]) -> Signal:
         score=float(row["score"]),
         technique_id=row.get("technique_id"),
         reason=row["reason"],
-        evidence_event_ids=list(row.get("evidence_event_ids") or []),
+        # Stored as JSON text; decoding here stops evidence ids becoming characters
+        # when a pending signal is rebuilt into an incident.
+        evidence_event_ids=_decode_id_list(row.get("evidence_event_ids")),
     )
