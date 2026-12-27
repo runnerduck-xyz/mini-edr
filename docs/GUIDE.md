@@ -313,3 +313,52 @@ result. `GET /responses/pending` is the approval queue. Dry-run isolate output c
 the exact `nft -f -` heredoc and `nft delete table inet edr_isolate` commands.
 `GET /heartbeats` shows each host's `last_seen`, `event_rate`, `spool_size` and
 `sensor_stats`.
+
+## S11: Dashboard (Streamlit)
+
+**What it does.**
+- `dashboard/app.py` is a Streamlit app whose sidebar switches between six pages:
+  - **Overview**: events per minute (from stored events), total hosts, last heartbeat,
+    open incidents, host counts and a heartbeat snapshot.
+  - **Incidents**: filterable incident table; selecting one shows a signal timeline
+    (chart + table), ATT&CK techniques, process-tree graph, and the response actions
+    for that incident with an **Approve** button for `pending_approval` actions.
+  - **Process explorer**: search by host/pid/process_key/exe/cmdline/user, view process
+    details, lineage and the process tree.
+  - **Detection coverage**: ATT&CK technique × detection layer heatmap plus a per-rule
+    signal count table.
+  - **ML view**: histogram of stored ML signal scores with a threshold line, summary
+    metrics and the signal table.
+  - **System health**: backend `/health`, each host's heartbeat age/healthy flag,
+    event rate, spool size and sensor stats JSON.
+- Every page uses `dashboard/client.py` (`APIClient`), which sends `X-API-Key` from
+  `EDR_API_KEY` and talks only to the backend HTTP API. The base URL comes from
+  `EDR_BACKEND_URL` (default `http://127.0.0.1:8000`).
+- Process-tree plots use `networkx` for a deterministic layout and `plotly` for
+  rendering; charts are also plotly so they are interactive in Streamlit.
+
+**How to run.**
+
+```bash
+export EDR_API_KEY=change-me
+export EDR_BACKEND_URL=http://127.0.0.1:8000   # optional
+python -m streamlit run dashboard/app.py
+# open http://localhost:8501
+```
+
+**How to test.**
+
+```bash
+pytest -q tests/test_dashboard.py
+```
+
+The smoke tests import every page (and the app), call every `APIClient` method against
+a mocked HTTP transport checking the API key/headers/paths, and check pure helpers:
+event-per-minute buckets, signal timeline ordering, tree edges/graph figure, process
+search, coverage matrix/heatmap, ML score summary/histogram, and heartbeat age/staleness.
+
+**How to read the output.** Start the backend and agent first so `/events`,
+`/incidents`, `/signals` and `/heartbeats` have data. The sidebar page radio switches
+views; the Approve button posts the approval to `/responses/{id}/approve` and the next
+agent poll receives the queued command. The ML threshold line uses `EDR_ML_THRESHOLD`
+(default 0.9).

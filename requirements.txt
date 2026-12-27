@@ -20,6 +20,12 @@ numpy==2.5.5
 matplotlib==3.11.2
 scikit-learn==1.10.0
 joblib==1.6.0
-pyarrow==27.0.0
+pyarrow==26.0.1
 # torch: CPU wheel from https://download.pytorch.org/whl/cpu (CUDA used automatically if available)
 torch==2.16.0
+
+
+# S11 dashboard
+streamlit==1.69.0
+plotly==7.3.0
+networkx==3.7

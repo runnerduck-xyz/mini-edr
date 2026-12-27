@@ -3,12 +3,15 @@
 ## Current status
 - Last updated: 2026-12-27
 - Milestone in progress: none
-- Last completed: S10 (policy, responder, heartbeat) — 256 passed, 1 skipped
-- Next: S11 (Streamlit dashboard)
+- Last completed: S11 (Streamlit dashboard) — 266 passed, 1 skipped
+- Next: none — BUILD COMPLETE: S4-S11
+
+BUILD COMPLETE: S4-S11
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-27 | S11 Streamlit dashboard | `dashboard/client.py` APIClient (httpx, `EDR_API_KEY` header, `EDR_BACKEND_URL`), `dashboard/helpers.py` (networkx+plotly process tree), `dashboard/app.py` and pages `overview`, `incidents` (timeline/signals/tree/ATT&CK/responses/Approve), `process_explorer` (search+lineage+tree), `coverage` (ATT&CK x layer heatmap), `ml_view` (score histogram vs threshold), `system_health` (heartbeat/spool/sensor stats); pinned `streamlit==1.69.0`, `plotly==7.3.0`, `networkx==3.7` and `pyarrow==26.0.1` (store requirement `<27`); pyproject packages dashboard + dashboard.pages; tests `test_dashboard.py` (page imports, MockTransport client coverage, helper tests); GUIDE/SPEC updated | 266 passed, 1 skipped |
 | 2026-12-27 | S10 policy + responder + heartbeat | `backend/policy/` (thresholds log/alert/respond, action selection kill/quarantine/isolate, allowlist exe/users/rule_ids, approval/auto mode, deterministic `responses` store); `backend/api/responses.py` (`GET /responses`, `/responses/pending`, `/responses/{id}`, approve, result), `commands.py` (`GET /commands?host=`), `heartbeat.py` (`POST/GET /heartbeat(s)`, `heartbeats` table); pipeline applies policy to touched incidents; `agent/responder.py` (DRY-RUN default, `--enforce`, `/proc` start-time kill guard, quarantine move+chmod 000+log, nft isolate ruleset + auto-revert + `--i-understand`, command poll/result post); `agent/heartbeat.py` (sender + CLI); `run_sensors --send --heartbeat`; config keys; `rules/allowlist.yml`; `scripts/demo_s10.py`; tests `test_policy.py`, `test_responder.py`, `test_heartbeat.py`; GUIDE/SPEC updated | 256 passed, 1 skipped |
 | 2026-12-27 | S9 ML layer L4 | `ml/features.py` (11 exec features + rarity stats + tree tokenization + in-memory enrichment matching backend), `ml/calibration.py` (benign-validation ECDF calibrator), `ml/seq.py` (LSTM next-token model, vocab/pad/unk, windows, mean-surprisal scoring), `ml/models.py` (save/load iforest joblib & seq torch bundles with sha256 check), `ml/train.py` (`python -m ml.train --dataset <id>|--synthetic --model iforest|seq`, 70/15/15 split, metrics incl. ROC AUC/recall/precision/benign alert rate/latency, metadata.json, registry); `backend/detection/ml.py` MLDetector (iforest per exec, seq 32-token window per host+tree, threshold 0.9, evidence); pipeline/replay config `models_dir`, `ml_model` (empty disables), `ml_threshold`; correlation lone-ML>=0.9 exception; pinned `torch==2.16.0`, `pyarrow==27.0.0`; tests `test_ml.py`; GUIDE/SPEC updated | 208 passed, 1 skipped |
 | 2026-12-27 | S8 data tooling + synthetic simulator | `scripts/benign_activity.py` (safe office-user/developer/admin profiles, sandbox workdir, random sessions/idles, stop-file, `--dry-run`, start/end JSONL log); `eval/simulator.py` (`LabeledEvent`, seedable deterministic synthetic benign+attack sessions covering 8 attack scenarios and rules/chains); `ml/export_dataset.py` (parquet + metadata with counts/time range/hosts/sha256 + `data/registry.json` registration); `scripts/update_history_registry.py` + `REGISTRY:START/END` markers in HISTORY; config paths `datasets_dir`, `registry_path`, `benign_log_path`; pinned `pyarrow==27.0.0`, `joblib==1.6.0`; tests `test_simulator.py`, `test_benign_activity.py`, `test_export_registry.py`; GUIDE/SPEC updated | 200 passed, 1 skipped |
@@ -79,6 +82,10 @@
 | 2026-12-27 | Responder rejects isolate without `--i-understand`, validates backend IP, and drops conntrack exceptions from the isolation ruleset | Isolation is the most disruptive action; no existing connection (including C2) should bypass the default-drop policy |
 | 2026-12-27 | Heartbeats stored one row per host (`last_seen`, event rate, spool size, sensor stats); standalone `agent.heartbeat` CLI and responder/run_sensors integration | Gives System health a simple upsert table and works whether or not sensors and responder run separately |
 
+| 2026-12-27 | Dashboard uses only `APIClient` HTTP calls with `EDR_API_KEY` / optional `EDR_BACKEND_URL`; no DB/file access | Keeps the dashboard a pure backend client and secrets out of source; same API works for local or remote backend |
+| 2026-12-27 | Process tree drawn with networkx deterministic layout + plotly; ML view threshold from `EDR_ML_THRESHOLD` (default 0.9) | Matches S11 allowed graph stack and matches config `ml_threshold` default without exposing config over the API |
+| 2026-12-27 | `pyarrow` pin changed 27.0.0 -> 26.0.1 for Streamlit 1.69 (`pyarrow!=25.0.0,<27`) | Keeps `pip check` clean while preserving dataset parquet code/tests |
+
 <!-- REGISTRY:START -->
 ## Data registry
 | ID | Description | Host / env | Collected on | Duration | Events | Path | sha256 |
@@ -120,3 +127,118 @@
 - Jupyter kernel `mini-edr` was installed with `--user` (lives in `~/.local/share/jupyter/kernels`), so it is visible outside the venv too.
 - S9 models are trained on the synthetic simulator only; collect real benign activity + controlled attack data before tuning thresholds or trusting precision/recall. At an ECDF threshold of 0.9 the benign alert rate is ~10% by construction.
 - S10 responder uses `nft` for host isolation; enforce paths were tested only with a mocked nft runner, not on the dev host. Quarantine/kill enforce should be verified on a disposable VM first. Isolated hosts need outbound DNS/backend resolution considered if `backend_url` uses a hostname (the ruleset allows the resolved IP only).
+- S11 dashboard pages were smoke-tested via imports, MockTransport client tests and bare-mode render; full browser E2E against a populated backend remains a manual check. Overview events/min uses the last 1000 stored events because `/events` is capped at 1000 per call.
+
+## How to run everything
+
+**Setup / tests**
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e .
+pip install -r requirements.txt          # pinned versions
+pytest                                   # full suite; expected 266 passed, 1 skipped (audit integration needs root + rules)
+```
+
+**Backend (API)**
+
+```bash
+export EDR_API_KEY=change-me             # required; sent as X-API-Key by agents/dashboard
+python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --reload
+# optional: EDR_DB_PATH=/tmp/edr.db to use another SQLite file
+```
+
+Every API endpoint (all except `/health` require `X-API-Key: $EDR_API_KEY`):
+
+- `GET /health` (public liveness)
+- `POST /ingest` (batch of events; max 1000)
+- `GET /events` (`host`, `type`, `since`, `until`, `process_key`, `enriched`, `limit`)
+- `GET /stats`
+- `GET /processes` (`host`, `limit`)
+- `GET /processes/{process_key}`
+- `GET /processes/{process_key}/lineage`
+- `GET /processes/{process_key}/tree`
+- `GET /signals` (`layer`, `rule_id`, `host`, `process_key`, `incident_id`, `since`, `until`, `limit`)
+- `GET /incidents` (`host`, `state`, `limit`)
+- `GET /incidents/{incident_id}`
+- `GET /responses` (`host`, `incident_id`, `status`, `action`, `limit`)
+- `GET /responses/pending` (`host`)
+- `GET /responses/{response_id}`
+- `POST /responses/{response_id}/approve` (`{"approver": "..."}`)
+- `POST /responses/{response_id}/result` (`{"status": "...", "result": {...}, "detail": "..."}`)
+- `GET /commands` (`host` required; `limit`)
+- `POST /heartbeat` (`host`, `event_rate`, `spool_size`, `sensor_stats`, `agent_ts`)
+- `GET /heartbeats` (`host`)
+- Interactive API docs are available at `/docs` and `/openapi.json`.
+
+**Agent telemetry (psutil, no root)**
+
+```bash
+python -m agent.run_sensors --send --heartbeat --duration 60
+python -m agent.run_sensors --send --heartbeat --duration 0    # until Ctrl+C
+```
+
+**Agent telemetry (auditd exec/file sensor, root)**
+
+```bash
+python scripts/audit/generate_file_rules.py      # expand configured file_watch globs
+sudo scripts/audit/install_rules.sh              # installs 99-edr.rules + 98-edr-files.rules
+sudo -E "$(command -v python)" -m agent.run_sensors --process-source auditd --send --heartbeat
+# or: scripts/run_agent_root.sh --duration 60
+sudo scripts/audit/remove_rules.sh               # remove both rules
+```
+
+**Responder / heartbeat**
+
+```bash
+python -m agent.responder --once                 # DRY-RUN, poll once
+python -m agent.responder --loop                 # DRY-RUN, poll continuously
+python -m agent.responder --loop --enforce       # real kill/quarantine; isolate refused without --i-understand
+python -m agent.responder --loop --enforce --i-understand   # also allow real nftables isolation
+python -m agent.heartbeat --once                 # standalone heartbeat
+python -m agent.heartbeat --duration 60          # heartbeat loop
+python scripts/demo_s10.py                       # safe throwaway policy+responder demo
+```
+
+**Detection, enrichment and replay**
+
+```bash
+python -m backend.detection.rules_lint
+python -m backend.detection.replay --since 2026-01-01T00:00:00Z
+python -m backend.detection.replay --host synthetic-host
+python -m backend.enrichment.rebuild
+```
+
+**Dashboard**
+
+```bash
+export EDR_API_KEY=change-me
+export EDR_BACKEND_URL=http://127.0.0.1:8000     # optional
+python -m streamlit run dashboard/app.py         # http://localhost:8501
+```
+
+**Data tooling and synthetic simulator (S8)**
+
+```bash
+python scripts/benign_activity.py --profile developer --duration 3600
+python scripts/benign_activity.py --profile office-user --dry-run --duration 5
+python -m ml.export_dataset --host "$(hostname)" --since 2026-01-01T00:00:00Z --id demo
+python scripts/update_history_registry.py
+```
+
+**ML training / models (S9)**
+
+```bash
+python -m ml.train --synthetic --model iforest --id iforest-synth
+python -m ml.train --synthetic --model seq --id seq-synth
+python -m ml.train --dataset <dataset-id> --model iforest
+# then set ml_model: "iforest-synth" in config.yaml to enable in the pipeline
+```
+
+**Reference**
+
+```bash
+pytest tests/test_policy.py tests/test_responder.py tests/test_heartbeat.py
+pytest tests/test_dashboard.py
+# full guide for every stage: docs/GUIDE.md
+```

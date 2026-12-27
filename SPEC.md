@@ -206,3 +206,25 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 - Response and heartbeat tables are created by `db.init_db`; config keys added:
   `response_mode`, `allowlist_file`, `quarantine_dir`, `state_dir`,
   `isolation_minutes`, `tmp_dirs`, `heartbeat_interval`.
+
+## 18. Dashboard (S11)
+- Streamlit app at `dashboard/app.py` (`streamlit run dashboard/app.py`) with pages:
+  Overview (events/min, hosts, last heartbeat, open incidents), Incidents (table +
+  detail timeline, signals, process-tree graph, ATT&CK techniques, response actions,
+  Approve button), Process explorer (search + lineage + tree), Detection coverage
+  (ATT&CK technique x layer heatmap from stored signals), ML view (ML score histogram
+  vs threshold), System health (backend health, heartbeat last_seen/age, spool size,
+  sensor stats).
+- The dashboard reads/writes only through `dashboard/client.py` (`APIClient`), which
+  calls the backend HTTP API with `X-API-Key` from the `EDR_API_KEY` environment
+  variable and base URL from `EDR_BACKEND_URL` (default `http://127.0.0.1:8000`). It
+  never opens SQLite or reads telemetry files. The Approve button calls
+  `POST /responses/{id}/approve`. ML view threshold comes from `EDR_ML_THRESHOLD`
+  (default 0.9, matching `ml_threshold`).
+- Process-tree graphs use a networkx deterministic spring layout rendered with
+  plotly; heatmaps/timelines/histograms also use plotly.
+- Dependencies pinned: `streamlit==1.69.0`, `plotly==7.3.0`, `networkx==3.7`;
+  `pyarrow` pinned to `26.0.1` (streamlit 1.69 requires `pyarrow<27`).
+- Tests (`tests/test_dashboard.py`) import every page and app, exercise every
+  `APIClient` method through `httpx.MockTransport`, and test the pure helpers for
+  timeline/graph/heatmap/histogram/heartbeat rows.
