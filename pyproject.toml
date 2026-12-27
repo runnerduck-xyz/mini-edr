@@ -40,4 +40,5 @@ testpaths = ["tests"]
 addopts = "-q"
 markers = [
     "audit: integration test needing root and the auditd edr_exec rules installed",
+    "gpu: test needs a CUDA-capable torch build and GPU (skipped otherwise)",
 ]

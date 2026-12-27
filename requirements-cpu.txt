@@ -1,0 +1,33 @@
+# mini-edr runtime + dev dependencies (CPU-only fallback). Same pins as requirements.txt
+# except torch is the CPU wheel; use this on machines without an NVIDIA GPU/CUDA.
+# Install with: pip install -r requirements-cpu.txt && pip install -e .
+
+fastapi==0.168.0
+uvicorn==0.57.0
+pydantic==2.14.4
+pytest==9.2.0
+# httpx is the agent's HTTP client; httpx2 is what Starlette 1.x TestClient requires.
+# Without httpx2, starlette.testclient falls back to httpx and emits a deprecation warning.
+httpx==0.29.0
+httpx2==2.18.1
+psutil==7.2.2
+pyyaml==6.0.4
+
+# notebooks / analysis
+jupyterlab==4.6.7
+ipykernel==7.4.0
+pandas==3.1.2
+numpy==2.5.5
+matplotlib==3.11.2
+scikit-learn==1.10.0
+joblib==1.6.0
+pyarrow==26.0.1
+# torch: CPU wheel from https://download.pytorch.org/whl/cpu
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1+cpu
+
+
+# S11 dashboard
+streamlit==1.69.0
+plotly==7.3.0
+networkx==3.7

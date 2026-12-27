@@ -217,7 +217,9 @@ traceable without committing data.
 ```bash
 # train on the synthetic development stream (clearly synthetic)
 python -m ml.train --synthetic --model iforest --id iforest-synth
-python -m ml.train --synthetic --model seq --id seq-synth
+python -m ml.train --synthetic --model seq --id seq-synth --device auto
+# force CPU or CUDA explicitly (auto picks CUDA when available)
+python -m ml.train --synthetic --model seq --device cpu
 # train on an exported real/simulated dataset
 python -m ml.train --dataset <dataset-id> --model iforest
 # enable it in config.yaml: ml_model: "iforest-synth" (and optionally ml_threshold)
@@ -225,9 +227,10 @@ python -m backend.detection.replay --host synthetic-host
 ```
 
 Training saves `models/<id>/` (gitignored) with `model.joblib` or `model.pt`,
-`metadata.json` (data id, features, params, metrics, sha256, date), and registers
-the model in `data/registry.json`; rerun `python scripts/update_history_registry.py`
-to refresh the HISTORY registry tables.
+`metadata.json` (data id, features, params, metrics, sha256, date, and runtime
+info: `device`, `torch_version`, `torch_cuda_version`, `cuda_available`), and
+registers the model in `data/registry.json`; rerun
+`python scripts/update_history_registry.py` to refresh the HISTORY registry tables.
 
 **How to test.**
 
@@ -362,3 +365,40 @@ search, coverage matrix/heatmap, ML score summary/histogram, and heartbeat age/s
 views; the Approve button posts the approval to `/responses/{id}/approve` and the next
 agent poll receives the queued command. The ML threshold line uses `EDR_ML_THRESHOLD`
 (default 0.9).
+
+## E1: CUDA environment and GPU training
+
+**What it does.** The default torch wheel in `requirements.txt` is a CUDA 12.6
+build (`torch==2.14.1+cu126`) for cp313 linux x86_64. The sequence LSTM trains and
+scores on CUDA automatically when `torch.cuda.is_available()` is true; Isolation
+Forest remains scikit-learn on CPU. Machines without an NVIDIA GPU install the CPU
+fallback `requirements-cpu.txt` (same pins, CPU-only torch wheel). `--device
+auto|cpu|cuda` on `python -m ml.train` overrides the choice; `cuda` fails with a
+clear message if no CUDA device is usable.
+
+**How to run.**
+
+```bash
+pip install -r requirements.txt        # CUDA wheel (cu126)
+# or, on a CPU-only machine:
+pip install -r requirements-cpu.txt    # CPU wheel, identical other pins
+python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
+python scripts/benchmark_seq.py --epochs 2 --sessions 8
+```
+
+**How to test.**
+
+```bash
+pytest tests/test_ml.py
+```
+
+`@pytest.mark.gpu` tests run only when CUDA is available and are skipped otherwise;
+the CPU benchmark test always runs.
+
+**How to read the output.** `benchmark_seq.py` prints a markdown table: one row per
+device with wall time for training+scoring, peak GPU allocated memory from
+`torch.cuda.max_memory_allocated()` (n/a on CPU), number of training windows and
+scored positions. The host driver must support the wheel's CUDA runtime; this dev
+machine (driver 555 / CUDA 12.5) uses cu126 via minor-version compatibility. There
+is no torch 2.16.0 cp313 wheel on any CUDA 12.x index (only CUDA 13.x, requiring a
+newer driver), so the newest usable CUDA 12.x torch was chosen.

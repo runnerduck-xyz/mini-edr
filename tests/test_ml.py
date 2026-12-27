@@ -19,8 +19,9 @@ from eval.simulator import events_only, generate_labeled_events
 from ml.calibration import ECDFCalibrator
 from ml.export_dataset import export_dataset
 from ml.features import EXEC_FEATURE_NAMES, enrich_events_in_memory
+from ml.benchmark import benchmark_sequence_device
 from ml.models import IForestModel, SequenceModelBundle, load_model, sha256_file
-from ml.seq import build_vocab, encode_tokens
+from ml.seq import build_vocab, encode_tokens, resolve_device
 from ml.train import train_model
 
 
@@ -89,6 +90,9 @@ def test_iforest_training_saves_metadata_registry_and_reloads(trained: dict[str,
     assert metadata["features"] == EXEC_FEATURE_NAMES
     assert metadata["threshold"] == 0.9
     assert metadata["date"]
+    assert metadata["device"] == "cpu"
+    assert metadata["torch_version"]
+    assert "torch_cuda_version" in metadata
     assert metadata["sha256"] == sha256_file(artifact)
     assert "train_events" in metadata["params"]
     for key in ("n_scored", "benign_alert_rate", "roc_auc", "attack_recall", "precision"):
@@ -126,6 +130,9 @@ def test_seq_training_saves_metadata_and_reloads_identically(trained: dict[str, 
     assert metadata["sha256"] == sha256_file(artifact)
     assert metadata["vocab_size"] >= 3
     assert metadata["params"]["window"] == 32
+    assert metadata["device"] in ("cpu", "cuda", "cuda:0")
+    assert metadata["torch_version"]
+    assert "torch_cuda_version" in metadata
     assert "roc_auc" in metadata["metrics"]
     assert metadata["metrics"]["n_scored"] > 0
 
@@ -293,3 +300,85 @@ def test_train_on_exported_dataset(tmp_path: Path) -> None:
 def test_ml_layer_disabled_by_default() -> None:
     assert create_ml_detector({"ml_model": ""}) is None
     assert create_ml_detector({}) is None
+
+
+def test_resolve_device_choices() -> None:
+    assert resolve_device("cpu").type == "cpu"
+    assert resolve_device("auto").type in ("cpu", "cuda")
+    with pytest.raises(ValueError):
+        resolve_device("tpu")
+    if not __import__("torch").cuda.is_available():
+        with pytest.raises(RuntimeError):
+            resolve_device("cuda")
+
+
+def test_train_seq_device_cpu_records_metadata(tmp_path: Path) -> None:
+    metadata = train_model(
+        model="seq",
+        synthetic=True,
+        model_id="seq-cpu",
+        seed=7,
+        epochs=1,
+        device="cpu",
+        models_dir=tmp_path / "models",
+        registry_path=tmp_path / "registry.json",
+        n_benign_sessions=4,
+        n_attack_sessions=4,
+    )
+    assert metadata["device"] == "cpu"
+    assert metadata["torch_version"]
+    assert "torch_cuda_version" in metadata
+    assert metadata["cuda_available"] in (True, False)
+
+
+def test_benchmark_sequence_cpu_reports_wall_time() -> None:
+    sequences = [["bash", "ls", "curl", "bash"], ["bash", "cat", "rm"]]
+    result = benchmark_sequence_device(sequences, device="cpu", epochs=1, seed=0)
+    assert result["device"] == "cpu"
+    assert result["device_name"] == "cpu"
+    assert result["train_and_score_wall_seconds"] > 0
+    assert result["max_memory_allocated_bytes"] is None
+    assert result["n_scores"] > 0
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(
+    not __import__("torch").cuda.is_available(), reason="CUDA not available"
+)
+def test_gpu_training_and_benchmark(tmp_path: Path) -> None:
+    metadata = train_model(
+        model="seq",
+        synthetic=True,
+        model_id="seq-gpu",
+        seed=7,
+        epochs=1,
+        device="cuda",
+        models_dir=tmp_path / "models",
+        registry_path=tmp_path / "registry.json",
+        n_benign_sessions=4,
+        n_attack_sessions=4,
+    )
+    assert metadata["device"].startswith("cuda")
+    assert metadata["cuda_available"] is True
+    assert metadata["torch_cuda_version"]
+    result = benchmark_sequence_device(
+        [["bash", "ls", "curl", "bash"]], device="cuda", epochs=1, seed=0
+    )
+    assert result["device"].startswith("cuda")
+    assert result["max_memory_allocated_bytes"] is not None
+    assert result["max_memory_allocated_bytes"] > 0
+
+
+def test_cpu_requirements_is_documented_fallback() -> None:
+    root = Path(__file__).resolve().parent.parent
+    cuda_lines = (root / "requirements.txt").read_text().splitlines()
+    cpu_lines = (root / "requirements-cpu.txt").read_text().splitlines()
+    assert "--extra-index-url https://download.pytorch.org/whl/cu126" in cuda_lines
+    assert "--extra-index-url https://download.pytorch.org/whl/cpu" in cpu_lines
+    assert "torch==2.14.1+cu126" in cuda_lines
+    assert "torch==2.14.1+cpu" in cpu_lines
+    # Every other pin must stay identical between the CUDA and CPU installs.
+    def common(lines: list[str]) -> list[str]:
+        ignored = ("--extra-index-url", "torch==", "#")
+        return [ln for ln in lines if ln and not ln.startswith(ignored)]
+    assert common(cuda_lines) == common(cpu_lines)

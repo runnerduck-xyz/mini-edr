@@ -15,9 +15,28 @@ DEFAULT_WINDOW = 32
 DEFAULT_SPAN = 4
 
 
+def resolve_device(name: str | torch.device = "auto") -> torch.device:
+    """Resolve auto|cpu|cuda to a torch device; explicit cuda fails clearly if absent."""
+    if isinstance(name, torch.device):
+        return name
+    choice = str(name).strip().lower()
+    if choice == "auto":
+        # Use CUDA when available, else CPU (same rule for training and inference).
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if choice == "cpu":
+        return torch.device("cpu")
+    if choice == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError(
+                "CUDA requested but torch.cuda.is_available() is False; "
+                "install a CUDA build of torch or use --device cpu/auto"
+            )
+        return torch.device("cuda")
+    raise ValueError(f"unknown device {name!r}; choose auto, cpu or cuda")
+
+
 def get_device() -> torch.device:
-    # Use CUDA when available, else CPU (same rule for training and inference).
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    return resolve_device("auto")
 
 
 class SeqLSTM(nn.Module):
@@ -97,6 +116,7 @@ def train_sequence_model(
     lr: float = 1e-2,
     batch_size: int = 16,
     window: int = DEFAULT_WINDOW,
+    device: str | torch.device | None = None,
 ) -> tuple[SeqLSTM, list[str], dict[str, Any]]:
     """Train the LSTM next-token model on benign token sequences."""
     torch.manual_seed(seed)
@@ -110,8 +130,8 @@ def train_sequence_model(
         ids = encode_tokens(chunk, vocab)
         examples.append((ids[:-1], ids[1:]))
 
-    device = get_device()
-    model = SeqLSTM(len(vocab), embed_dim, hidden_dim, num_layers).to(device)
+    resolved_device = resolve_device(device if device is not None else "auto")
+    model = SeqLSTM(len(vocab), embed_dim, hidden_dim, num_layers).to(resolved_device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     loss_fn = nn.CrossEntropyLoss(ignore_index=0)
     generator = torch.Generator().manual_seed(seed)
@@ -122,11 +142,11 @@ def train_sequence_model(
         for start in range(0, len(order), batch_size):
             batch = [examples[i] for i in order[start : start + batch_size]]
             max_len = max(len(x) for x, _ in batch)
-            x_t = torch.zeros((len(batch), max_len), dtype=torch.long, device=device)
-            y_t = torch.zeros((len(batch), max_len), dtype=torch.long, device=device)
+            x_t = torch.zeros((len(batch), max_len), dtype=torch.long, device=resolved_device)
+            y_t = torch.zeros((len(batch), max_len), dtype=torch.long, device=resolved_device)
             for row, (x_ids, y_ids) in enumerate(batch):
-                x_t[row, : len(x_ids)] = torch.tensor(x_ids, dtype=torch.long, device=device)
-                y_t[row, : len(y_ids)] = torch.tensor(y_ids, dtype=torch.long, device=device)
+                x_t[row, : len(x_ids)] = torch.tensor(x_ids, dtype=torch.long, device=resolved_device)
+                y_t[row, : len(y_ids)] = torch.tensor(y_ids, dtype=torch.long, device=resolved_device)
             optimizer.zero_grad()
             logits = model(x_t)
             loss = loss_fn(logits.reshape(-1, logits.size(-1)), y_t.reshape(-1))

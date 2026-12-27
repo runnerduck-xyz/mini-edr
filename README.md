@@ -14,7 +14,9 @@ Requires Python 3.11+ on Linux (developed on Parrot OS, targeted at Ubuntu 22.04
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt   # pinned dependencies
+pip install -r requirements.txt   # pinned dependencies (CUDA 12.6 torch build)
+# CPU-only machine? use the fallback with identical pins:
+# pip install -r requirements-cpu.txt
 pip install -e .                  # makes agent/, backend/ and ml/ importable
 ```
 

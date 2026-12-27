@@ -1,16 +1,17 @@
 # HISTORY: mini-edr project log
 
 ## Current status
-- Last updated: 2026-12-27
-- Milestone in progress: none
-- Last completed: S11 (Streamlit dashboard) — 266 passed, 1 skipped
-- Next: none — BUILD COMPLETE: S4-S11
+- Last updated: 2026-12-28
+- Milestone in progress: F1.1–F1.10 hardening fix pass
+- Last completed: E1 (CUDA torch build + device selection + benchmark) — 271 passed, 1 skipped
+- Next: F1.1 signal evidence JSON decode, then F1.2–F1.10
 
-BUILD COMPLETE: S4-S11
+E1 DONE; F1.1–F1.10 pending
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-28 | E1 CUDA torch build + GPU training | `requirements.txt` now pins CUDA 12.6 wheel `torch==2.14.1+cu126` (extra index `cu126`); new documented CPU fallback `requirements-cpu.txt` (`torch==2.14.1+cpu`, identical other pins); `ml/seq.py` `resolve_device(auto|cpu|cuda)` (auto picks cuda when available, explicit cuda raises clear error); `ml/train.py` `--device` flag, `runtime_metadata()` records `device`/`torch_version`/`torch_cuda_version`/`cuda_available` in iforest + seq metadata; `ml/benchmark.py` + `scripts/benchmark_seq.py` (CPU vs CUDA wall time + `torch.cuda.max_memory_allocated`); `@pytest.mark.gpu` marked test skipped without CUDA; GUIDE E1 section | 271 passed, 1 skipped; host torch 2.14.1+cu126, CUDA available, RTX 3070 Laptop; `pip check` clean; benchmark CPU 0.8910 s vs CUDA 0.1838 s, peak 25.18 MiB |
 | 2026-12-27 | S11 Streamlit dashboard | `dashboard/client.py` APIClient (httpx, `EDR_API_KEY` header, `EDR_BACKEND_URL`), `dashboard/helpers.py` (networkx+plotly process tree), `dashboard/app.py` and pages `overview`, `incidents` (timeline/signals/tree/ATT&CK/responses/Approve), `process_explorer` (search+lineage+tree), `coverage` (ATT&CK x layer heatmap), `ml_view` (score histogram vs threshold), `system_health` (heartbeat/spool/sensor stats); pinned `streamlit==1.69.0`, `plotly==7.3.0`, `networkx==3.7` and `pyarrow==26.0.1` (store requirement `<27`); pyproject packages dashboard + dashboard.pages; tests `test_dashboard.py` (page imports, MockTransport client coverage, helper tests); GUIDE/SPEC updated | 266 passed, 1 skipped |
 | 2026-12-27 | S10 policy + responder + heartbeat | `backend/policy/` (thresholds log/alert/respond, action selection kill/quarantine/isolate, allowlist exe/users/rule_ids, approval/auto mode, deterministic `responses` store); `backend/api/responses.py` (`GET /responses`, `/responses/pending`, `/responses/{id}`, approve, result), `commands.py` (`GET /commands?host=`), `heartbeat.py` (`POST/GET /heartbeat(s)`, `heartbeats` table); pipeline applies policy to touched incidents; `agent/responder.py` (DRY-RUN default, `--enforce`, `/proc` start-time kill guard, quarantine move+chmod 000+log, nft isolate ruleset + auto-revert + `--i-understand`, command poll/result post); `agent/heartbeat.py` (sender + CLI); `run_sensors --send --heartbeat`; config keys; `rules/allowlist.yml`; `scripts/demo_s10.py`; tests `test_policy.py`, `test_responder.py`, `test_heartbeat.py`; GUIDE/SPEC updated | 256 passed, 1 skipped |
 | 2026-12-27 | S9 ML layer L4 | `ml/features.py` (11 exec features + rarity stats + tree tokenization + in-memory enrichment matching backend), `ml/calibration.py` (benign-validation ECDF calibrator), `ml/seq.py` (LSTM next-token model, vocab/pad/unk, windows, mean-surprisal scoring), `ml/models.py` (save/load iforest joblib & seq torch bundles with sha256 check), `ml/train.py` (`python -m ml.train --dataset <id>|--synthetic --model iforest|seq`, 70/15/15 split, metrics incl. ROC AUC/recall/precision/benign alert rate/latency, metadata.json, registry); `backend/detection/ml.py` MLDetector (iforest per exec, seq 32-token window per host+tree, threshold 0.9, evidence); pipeline/replay config `models_dir`, `ml_model` (empty disables), `ml_threshold`; correlation lone-ML>=0.9 exception; pinned `torch==2.16.0`, `pyarrow==27.0.0`; tests `test_ml.py`; GUIDE/SPEC updated | 208 passed, 1 skipped |
@@ -85,6 +86,17 @@ BUILD COMPLETE: S4-S11
 | 2026-12-27 | Dashboard uses only `APIClient` HTTP calls with `EDR_API_KEY` / optional `EDR_BACKEND_URL`; no DB/file access | Keeps the dashboard a pure backend client and secrets out of source; same API works for local or remote backend |
 | 2026-12-27 | Process tree drawn with networkx deterministic layout + plotly; ML view threshold from `EDR_ML_THRESHOLD` (default 0.9) | Matches S11 allowed graph stack and matches config `ml_threshold` default without exposing config over the API |
 | 2026-12-27 | `pyarrow` pin changed 27.0.0 -> 26.0.1 for Streamlit 1.69 (`pyarrow!=25.0.0,<27`) | Keeps `pip check` clean while preserving dataset parquet code/tests |
+| 2026-12-28 | E1 torch pin: `2.16.0+cpu` -> `2.14.1+cu126`; CPU fallback `requirements-cpu.txt` | No torch 2.16.0 cp313 linux x86_64 wheel exists on any CUDA 12.x index (cu121 max 2.5.1, cu124 max 2.6.0, cu126 max 2.14.1, cu128 max 2.11.0, cu129 max 2.13.0); 2.16.0 CUDA wheels only on cu132/cu134/cu135 (CUDA 13.x, requires newer driver). This host has driver 555.58.02 / CUDA 12.5 and cu126 works (CUDA minor compatibility), so cu126 was the newest usable CUDA 12.x index |
+| 2026-12-28 | E1 device handling: `resolve_device("auto")` uses CUDA when available; explicit `--device cuda` fails clearly when unavailable; IsolationForest stays CPU | Predictable behavior across dev laptop and CPU-only target; training metadata records the resolved device and torch/CUDA versions for every model |
+
+## Environment
+
+- Dev host: Parrot OS (Debian-based), Python 3.13 venv (`.venv`)
+- GPU: NVIDIA GeForce RTX 3070 Laptop GPU
+- NVIDIA driver: 555.58.02 (reports CUDA 12.5 in nvidia-smi)
+- torch installed: `2.14.1+cu126` (CUDA build 12.6), `torch.cuda.is_available() == True`
+- CPU fallback: `requirements-cpu.txt` installs `torch==2.14.1+cpu` with identical other pins
+- Target deployment: Ubuntu Server 22.04 (paths/commands come from `config.yaml`/env, not distro assumptions)
 
 <!-- REGISTRY:START -->
 ## Data registry
@@ -114,6 +126,12 @@ BUILD COMPLETE: S4-S11
 - **Result:** iforest-synth `sha256=586c97db65a8b79120a51cbab5eddd40ad1431baa7260d3f0c76f6e874af6f24` — ROC AUC 0.744, attack recall 0.286, precision 0.842, benign alert rate 0.176, mean scoring latency 5.88 ms/event. seq-synth `sha256=c09658c56f5063d62e73fb2e928e51e9ac5ad2d4ec85a49b2b1f54a46203a73a` — ROC AUC 0.662, attack recall 0.640, precision 0.914, benign alert rate 0.158, mean scoring latency 0.25 ms/event. Both registered in `data/registry.json` (artifacts under gitignored `models/`).
 - **Conclusion:** pipeline works and models are reproducible/reloadable; synthetic data is too simple/small for good recall and benign alert rate (~15% at the 0.9 ECDF threshold is expected by definition), so real benign + attack data is required before trusting thresholds.
 
+### EXP-E1: sequence model CPU vs CUDA
+- **Goal:** verify the CUDA torch build works end-to-end on this host and measure training+scoring speedup and GPU memory use.
+- **Setup:** `scripts/benchmark_seq.py --epochs 3 --sessions 12` (same seeded synthetic token sequences, 12 sequences / 129 tokens, LSTM trained 3 epochs then scored); `ml/benchmark.py:benchmark_sequence_device`; torch `2.14.1+cu126`; GPU NVIDIA GeForce RTX 3070 Laptop GPU.
+- **Result:** CPU wall 0.8910 s; CUDA wall 0.1838 s (about 4.8x faster); `torch.cuda.max_memory_allocated` 25.18 MiB; 12 training windows, 117 scored positions on both devices. `torch.cuda.is_available()` true with matmul on `cuda:0`.
+- **Conclusion:** CUDA path works for training and scoring; small model so speedup will vary with workload size, but GPU memory stays tiny.
+
 ## Open issues / ideas
 - `parent_exe`/`parent_cmdline` can point at `systemd` instead of the real parent: if the launcher shell exits, Linux reparents the child to PID 1. M4 (enrichment) must treat "parent = pid 1" as "unknown parent".
 - A `net_connect` event knows only `pid` + `process_start_time`; if that process started before collection it has no `exe`. M4 should resolve the exe from the stored process table.
@@ -136,8 +154,9 @@ BUILD COMPLETE: S4-S11
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e .
-pip install -r requirements.txt          # pinned versions
-pytest                                   # full suite; expected 266 passed, 1 skipped (audit integration needs root + rules)
+pip install -r requirements.txt          # pinned versions (CUDA 12.6 torch build)
+# CPU-only machine: pip install -r requirements-cpu.txt
+pytest                                   # full suite; expected 271 passed, 1 skipped (audit integration needs root + rules)
 ```
 
 **Backend (API)**
@@ -230,7 +249,7 @@ python scripts/update_history_registry.py
 
 ```bash
 python -m ml.train --synthetic --model iforest --id iforest-synth
-python -m ml.train --synthetic --model seq --id seq-synth
+python -m ml.train --synthetic --model seq --id seq-synth --device auto   # auto|cpu|cuda
 python -m ml.train --dataset <dataset-id> --model iforest
 # then set ml_model: "iforest-synth" in config.yaml to enable in the pipeline
 ```

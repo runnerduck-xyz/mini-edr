@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
+import torch
 from sklearn.ensemble import IsolationForest
 
 from agent.config import load_config
@@ -46,6 +47,7 @@ from ml.seq import (
     DEFAULT_WINDOW,
     iter_sequence_raw_scores,
     raw_score_tokens,
+    resolve_device,
     train_sequence_model,
 )
 
@@ -55,6 +57,16 @@ TEST_FRACTION_NOTE = "70% train / 15% benign calibration / last 15% + attacks te
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def runtime_metadata(device: str) -> dict[str, Any]:
+    """Device and torch/CUDA runtime recorded in every model's metadata."""
+    return {
+        "device": device,
+        "torch_version": torch.__version__,
+        "torch_cuda_version": torch.version.cuda,
+        "cuda_available": bool(torch.cuda.is_available()),
+    }
 
 
 def _split_three(items: list[Any]) -> tuple[list[Any], list[Any], list[Any]]:
@@ -236,6 +248,7 @@ def train_iforest(
         "sha256": digest,
         "date": date.today().isoformat(),
         "created_ts": created,
+        **runtime_metadata("cpu"),
     }
     write_metadata(model_dir, metadata)
     register_artifact(_registry_entry(model_dir, metadata), registry_path)
@@ -255,6 +268,7 @@ def train_seq(
     models_dir: str | Path,
     registry_path: str | Path,
     stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
+    device: str = "auto",
 ) -> dict[str, Any]:
     """Train Model B (DeepLog-style LSTM next-token predictor) per tree."""
     enriched = enrich_events_in_memory(events)
@@ -281,11 +295,13 @@ def train_seq(
     if not train_sequences:
         raise ValueError("need at least one benign tree sequence with two events")
 
+    resolved_device = resolve_device(device)
     model, vocab, params = train_sequence_model(
         train_sequences,
         seed=seed,
         epochs=epochs,
         window=DEFAULT_WINDOW,
+        device=resolved_device,
     )
     window = int(params["window"])
     span = DEFAULT_SPAN
@@ -352,6 +368,7 @@ def train_seq(
         "sha256": digest,
         "date": date.today().isoformat(),
         "created_ts": created,
+        **runtime_metadata(str(resolved_device)),
     }
     write_metadata(model_dir, metadata)
     register_artifact(_registry_entry(model_dir, metadata), registry_path)
@@ -384,6 +401,7 @@ def train_model(
     seed: int = 42,
     epochs: int = 5,
     threshold: float = DEFAULT_THRESHOLD,
+    device: str = "auto",
     models_dir: str | Path | None = None,
     registry_path: str | Path | None = None,
     datasets_dir: str | Path | None = None,
@@ -439,6 +457,7 @@ def train_model(
             seed=seed,
             threshold=threshold,
             epochs=epochs,
+            device=device,
             models_dir=resolved_models_dir,
             registry_path=resolved_registry,
             stop_set=resolved_stop_set,
@@ -457,6 +476,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "cuda"),
+        default="auto",
+        help="compute device for the sequence model (default: auto)",
+    )
     parser.add_argument("--benign-sessions", type=int, default=24)
     parser.add_argument("--attack-sessions", type=int, default=16)
     args = parser.parse_args(argv)
@@ -471,6 +496,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=args.seed,
         epochs=args.epochs,
         threshold=args.threshold,
+        device=args.device,
         n_benign_sessions=args.benign_sessions,
         n_attack_sessions=args.attack_sessions,
     )
