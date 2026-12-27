@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import psutil
 
-from agent.schema import Event, ProcessInfo, make_process_key, new_event
+from agent.hashing import hash_file_cached
+from agent.schema import Event, ProcessInfo, make_process_key, new_event, utc_now_iso
 from agent.sensors.base import Sensor
 
 # Anything the OS may refuse or that may vanish mid-read. ZombieProcess is a
@@ -107,18 +108,64 @@ class ProcessSensor(Sensor):
             ppid = proc.ppid()
             parent_exe, parent_cmdline = read_parent(ppid)
             user, uid = read_user(proc)
+            exe = read_exe(proc)
             info = ProcessInfo(
                 pid=proc.pid,
                 ppid=ppid,
                 start_time=start_time,
-                exe=read_exe(proc),
+                exe=exe,
                 cmdline=read_cmdline(proc),
                 user=user,
                 uid=uid,
                 parent_exe=parent_exe,
                 parent_cmdline=parent_cmdline,
+                exe_sha256=hash_file_cached(exe),
             )
         except _PSUTIL_MISSES:
             return None  # the process exited between listing it and reading it
 
         return new_event(self.host, "process_exec", source="psutil", process=info)
+
+
+def build_startup_inventory(host: str, *, ts: str | None = None) -> list[Event]:
+    """Snapshot of every process already running when the agent starts.
+
+    Emitted once in auditd mode: audit rules only see execs that happen after they load,
+    so without this snapshot already-running long-lived processes (a web server, a
+    backdoor) would be invisible to later parent/lineage enrichment. Kernel threads
+    (no exe, or ppid == 2) are skipped.
+    """
+    timestamp = ts or utc_now_iso()
+    events: list[Event] = []
+    for proc in psutil.process_iter(["pid", "ppid", "create_time"]):
+        try:
+            raw_start = proc.info["create_time"]
+            if raw_start is None:
+                continue
+            pid = proc.pid
+            ppid = proc.info["ppid"] if proc.info["ppid"] is not None else proc.ppid()
+            if ppid == 2:
+                continue
+            exe = read_exe(proc)
+            if not exe:
+                continue
+            start_time = round_start_time(raw_start)
+            parent_exe, parent_cmdline = read_parent(ppid) if ppid and ppid != 1 else (None, None)
+            user, uid = read_user(proc)
+            info = ProcessInfo(
+                pid=pid,
+                ppid=ppid or 0,
+                start_time=start_time,
+                exe=exe,
+                cmdline=read_cmdline(proc),
+                user=user,
+                uid=uid,
+                parent_exe=parent_exe,
+                parent_cmdline=parent_cmdline,
+                preexisting=True,
+                exe_sha256=hash_file_cached(exe),
+            )
+        except _PSUTIL_MISSES:
+            continue
+        events.append(new_event(host, "process_exec", ts=timestamp, source="psutil", process=info))
+    return events

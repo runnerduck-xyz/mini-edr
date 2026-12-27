@@ -46,7 +46,7 @@ def test_collect_prints_one_json_line_per_event(capsys) -> None:
     assert count == len(lines)
     assert count >= 1
     parsed = [json.loads(line) for line in lines]
-    assert all(item["schema_version"] == "1.1" for item in parsed)
+    assert all(item["schema_version"] == "1.2" for item in parsed)
 
 
 def test_build_sensors_selects_process_source() -> None:

@@ -40,7 +40,9 @@ def build_sensors(
 ) -> list[Sensor]:
     """Process source from --process-source/config plus the network sensor."""
     if process_source == "auditd":
-        process_sensor: Sensor = AuditdProcessSensor(host, log_path=audit_log_path)
+        process_sensor: Sensor = AuditdProcessSensor(
+            host, log_path=audit_log_path, emit_inventory=True
+        )
     elif process_source == "psutil":
         process_sensor = ProcessSensor(host)
     else:

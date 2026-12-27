@@ -1,12 +1,12 @@
-"""Event schema of mini-edr: SPEC.md section 4, schema_version "1.1".
+"""Event schema of mini-edr: SPEC.md section 4, schema_version "1.2".
 
 One Event describes one thing that happened on one host at one moment.
 Exactly one of `process` / `net` / `file` / `auth` is filled, and `type` says which.
 Do not change these field names without updating SPEC.md first.
 
 Schema 1.1 added the optional `source` on every event and
-`process.start_time_approx`. Events already stored or sent by older agents as "1.0"
-stay valid; new events are emitted as "1.1".
+`process.start_time_approx`. Schema 1.2 adds optional `process.preexisting` and
+`process.exe_sha256`. Older events ("1.0", "1.1") stay valid; new events are "1.2".
 
 Field values that the OS refuses to reveal (e.g. AccessDenied) are None, not "".
 That way a consumer can tell "unknown" apart from "empty".
@@ -21,10 +21,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 
 EventType = Literal["process_exec", "net_connect", "file_change", "auth"]
-SchemaVersion = Literal["1.0", "1.1"]
+SchemaVersion = Literal["1.0", "1.1", "1.2"]
 EventSource = Literal["psutil", "auditd"]
 FileOp = Literal["create", "modify", "delete", "rename"]
 Proto = Literal["tcp", "udp"]
@@ -50,6 +50,10 @@ class ProcessInfo(BaseModel):
     uid: int | None = None
     parent_exe: str | None = None
     parent_cmdline: str | None = None
+    # Schema 1.2: process was already running when the agent started (inventory snapshot).
+    preexisting: bool = False
+    # Schema 1.2: sha256 of the executable file, when readable and <= 100 MB.
+    exe_sha256: str | None = None
 
 
 class NetInfo(BaseModel):

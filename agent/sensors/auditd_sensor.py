@@ -20,6 +20,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from agent.hashing import hash_file_cached
 from agent.schema import Event
 from agent.sensors.audit_parser import (
     RecordGrouper,
@@ -69,11 +70,14 @@ class AuditdProcessSensor(Sensor):
         log_path: Path | str = DEFAULT_AUDIT_LOG,
         from_start: bool = False,
         *,
+        emit_inventory: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(host)
         self.log_path = Path(log_path)
         self.from_start = from_start
+        self.emit_inventory = emit_inventory
+        self._inventory_emitted = False
         self._clock = clock
 
         self._file: BinaryIO | None = None
@@ -210,6 +214,8 @@ class AuditdProcessSensor(Sensor):
         if event is None:
             self._parse_errors += 1
             return None
+        if event.process is not None:
+            event.process.exe_sha256 = hash_file_cached(event.process.exe)
         return event
 
     # ---- Sensor interface ----------------------------------------------------------
@@ -217,6 +223,12 @@ class AuditdProcessSensor(Sensor):
     def poll(self) -> list[Event]:
         now = self._clock()
         events: list[Event] = []
+
+        if self.emit_inventory and not self._inventory_emitted:
+            from agent.sensors.process_sensor import build_startup_inventory
+
+            self._inventory_emitted = True
+            events.extend(build_startup_inventory(self.host))
 
         for line in self._read_new_lines():
             if not line.strip():

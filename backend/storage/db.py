@@ -21,6 +21,7 @@ from typing import Any
 
 from agent.config import load_config
 from agent.schema import Event, event_process_key
+from backend.enrichment.process_table import PROCESSES_SCHEMA, upsert_process_event
 
 # Columns besides raw_json, in insert order. Kept as a tuple so flatten/insert/SELECT
 # cannot drift apart.
@@ -116,6 +117,10 @@ def _connect(db_path: Path | str | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+# Public alias for packages that need one transaction (enrichment, detection).
+connect_db = _connect
+
+
 def _migrate_columns(conn: sqlite3.Connection) -> None:
     """Add columns introduced after a database was created (schema 1.1: source).
 
@@ -133,6 +138,10 @@ def init_db(db_path: Path | str | None = None) -> None:
     with _connect(db_path) as conn:
         conn.execute(_SCHEMA)
         _migrate_columns(conn)
+        conn.execute(PROCESSES_SCHEMA)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_processes_host_pid ON processes(host, pid, start_time)"
+        )
         for column in INDEXED_COLUMNS:
             conn.execute(f"CREATE INDEX IF NOT EXISTS idx_events_{column} ON events({column})")
 
@@ -182,16 +191,18 @@ def insert_events(
 
     placeholders = ", ".join("?" for _ in EVENT_COLUMNS) + ", ?"
     columns = ", ".join(EVENT_COLUMNS) + ", raw_json"
-    rows = [_flatten(event) for event in events]
+    sql = f"INSERT OR IGNORE INTO events ({columns}) VALUES ({placeholders})"
+    inserted = 0
 
     with _connect(db_path) as conn:
-        before = conn.total_changes
-        conn.executemany(
-            f"INSERT OR IGNORE INTO events ({columns}) VALUES ({placeholders})", rows
-        )
-        inserted = conn.total_changes - before
+        conn.execute(PROCESSES_SCHEMA)
+        for event in events:
+            cursor = conn.execute(sql, _flatten(event))
+            if cursor.rowcount == 1:  # rowcount 0 means duplicate event_id: don't count twice
+                inserted += 1
+                upsert_process_event(conn, event)
 
-    return inserted, len(rows) - inserted
+    return inserted, len(events) - inserted
 
 
 def query_events(

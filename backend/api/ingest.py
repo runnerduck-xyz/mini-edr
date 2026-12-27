@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import ValidationError
 
 from agent.schema import Event, EventType
+from backend.enrichment import processes as enrichment
 from backend.storage import db
 
 MAX_BATCH = 1000
@@ -90,6 +91,7 @@ def list_events(
     since: str | None = None,
     until: str | None = None,
     process_key: str | None = None,
+    enriched: bool = False,
     limit: int = Query(default=100, ge=1, le=MAX_BATCH),
 ) -> dict[str, Any]:
     """Newest rows come last; use `since`/`limit` to page through long collections."""
@@ -101,6 +103,21 @@ def list_events(
         process_key=process_key,
         limit=limit,
     )
+    if enriched:
+        enriched_rows = []
+        with db.connect_db() as conn:
+            host_cache: dict[str, list[dict[str, Any]]] = {}
+            for row in rows:
+                raw = conn.execute(
+                    "SELECT raw_json FROM events WHERE event_id = ?", (row["event_id"],)
+                ).fetchone()
+                event = Event.model_validate_json(raw["raw_json"])
+                if row["host"] not in host_cache:
+                    host_cache[row["host"]] = enrichment.list_host_processes(conn, row["host"])
+                result = dict(row)
+                result["enriched"] = enrichment.enrich_row(host_cache[row["host"]], event).to_dict()
+                enriched_rows.append(result)
+        return {"count": len(enriched_rows), "events": enriched_rows}
     return {"count": len(rows), "events": rows}
 
 

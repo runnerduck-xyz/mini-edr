@@ -11,6 +11,7 @@ import os
 from fastapi import FastAPI
 
 from backend.api.ingest import router as ingest_router
+from backend.api.processes import router as processes_router
 from backend.storage import db
 
 
@@ -32,6 +33,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(ingest_router)
+    app.include_router(processes_router)
     return app
 
 

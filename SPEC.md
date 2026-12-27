@@ -16,11 +16,13 @@ sensors -> normalizer -> Event -> sender -> backend /ingest -> storage -> enrich
 -> detection layers (each emits Signals) -> correlation (emits Incidents) -> policy -> response
 -> dashboard
 
-## 4. Event schema (schema_version "1.1"). DO NOT CHANGE WITHOUT ASKING.
+## 4. Event schema (schema_version "1.2"). DO NOT CHANGE WITHOUT ASKING.
 Schema 1.1 (M3): added optional `source` and `process.start_time_approx`.
-The backend still accepts "1.0" events (they have no source, start_time_approx=false).
+Schema 1.2 (M4/S4): added optional `process.preexisting` (default false) and
+`process.exe_sha256` (optional sha256 of the executable).
+The backend still accepts "1.0"/"1.1" events (missing fields take defaults).
 Common fields on every event:
-  schema_version: "1.1"            # "1.0" still accepted on ingest
+  schema_version: "1.2"            # "1.0"/"1.1" still accepted on ingest
   event_id: uuid4 string
   host: string
   ts: ISO-8601 UTC with milliseconds
@@ -28,7 +30,7 @@ Common fields on every event:
   source: "psutil" | "auditd" | null   # which sensor produced the event (optional)
 Exactly one of these objects is filled, matching type:
   process: {pid, ppid, start_time, start_time_approx, exe, cmdline, user, uid,
-            parent_exe, parent_cmdline}
+            parent_exe, parent_cmdline, preexisting, exe_sha256}
            # start_time_approx (default false): true when start_time is the exec
            # timestamp because /proc/<pid> was gone before auditd's event was read
   net:     {pid, process_start_time, src_ip, src_port, dst_ip, dst_port, proto, direction}
@@ -66,3 +68,20 @@ Process identity: PIDs are reused, so a process is identified by
 
 ## 10. Non-goals
   No Kafka/Elasticsearch. No kernel modules. No Windows agent until stretch.
+
+## 11. Enrichment contract (M4/S4)
+Backend `processes` table (one row per process_key; rebuildable from events):
+  process_key, host, pid, ppid, start_time, start_time_approx, exe, cmdline, user,
+  exe_sha256, preexisting, source, first_seen_ts, last_seen_ts, exec_count
+
+Parent resolution is done at query time: parent = same host, pid == child.ppid,
+largest start_time <= child.start_time + 0.5s; unknown if none (psutil ppid==1 is
+unknown). Cycle guard and depth cap 12.
+
+`enrich_event(event) -> EnrichedEvent`:
+  event, process (row or null), ancestors (root first, excluding process),
+  lineage (e.g. "systemd(1) > sshd(812) > bash(2201)"), parent_known (bool),
+  depth (number of ancestors).
+
+`resolve_process(host, pid, ts)` resolves events without a process_key (file_change,
+unmatched net) to the process row with that pid whose start_time <= ts (+0.5s).
