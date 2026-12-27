@@ -56,3 +56,8 @@ iocs_dir: "rules/ioc"
 # (a tree root is the highest process below one of these stop-set ancestors).
 chains_dir: "rules/chains"
 tree_stop_set: ["systemd", "init", "sshd", "login", "gdm*", "lightdm", "sddm", "tmux", "screen"]
+
+# S8: data tooling paths.
+datasets_dir: "data/datasets"
+registry_path: "data/registry.json"
+benign_log_path: "data/benign_runs.jsonl"

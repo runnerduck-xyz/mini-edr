@@ -146,3 +146,44 @@ API endpoints (all need `X-API-Key`):
 `process_keys`, the full list of `signals`, `risk_score`, `techniques`, `state`, and a
 `summary` sentence. The detail endpoint adds `lineage` (e.g.
 `sshd(812) > bash(500) > curl(501)`) and the `tree_root` used for grouping.
+
+## S8: Data tooling and synthetic simulator
+
+**What it does.**
+- `scripts/benign_activity.py` runs safe office/developer/admin commands (ls, ps, df,
+  git, python3, curl to localhost, gcc/tar/gzip/grep, systemctl status, journalctl,
+  pip list, `sudo -n true`) inside a sandbox work dir with human-like random timing,
+  work sessions and idle periods. It logs a `start` and `end` record (with timestamps,
+  profile, counts, stop reason) to `data/benign_runs.jsonl`. Stop it with the stop file
+  `data/benign.stop`, Ctrl+C, or `--duration`.
+- `eval/simulator.py` generates **synthetic** labeled event streams (benign sessions
+  for the three profiles + attack-like sessions covering the starter rules/chains).
+  Given the same seed it produces exactly the same events, including event ids. It is
+  only for tests, pipeline development and ML training until real data exists.
+- `ml/export_dataset.py` exports stored events for a host/time range to a parquet file
+  plus `metadata.json` (counts, time range, hosts, sha256) and registers the artifact
+  in `data/registry.json`.
+- `scripts/update_history_registry.py` renders the Data/Model registry tables in
+  HISTORY.md from `data/registry.json`, between the `REGISTRY:START/END` markers.
+
+**How to run.**
+
+```bash
+python scripts/benign_activity.py --profile developer --duration 3600
+python scripts/benign_activity.py --profile office-user --dry-run --duration 5
+python -m ml.export_dataset --host "$(hostname)" --since 2026-01-01T00:00:00Z --id demo
+python scripts/update_history_registry.py
+```
+
+**How to test.**
+
+```bash
+pytest -q tests/test_simulator.py tests/test_benign_activity.py tests/test_export_registry.py
+```
+
+**How to read the output.** `data/benign_runs.jsonl` has JSON lines with
+`event: start|end`, `run_id`, `profile`, timestamps and command counts; the matching
+`start`/`end` pair defines a benign time window for evaluation. A dataset folder has
+`events.parquet` (one row per event with flattened columns plus `raw_json`) and
+`metadata.json`; the registry entry carries the parquet sha256 so artifacts are
+traceable without committing data.

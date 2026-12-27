@@ -3,12 +3,13 @@
 ## Current status
 - Last updated: 2026-12-27
 - Milestone in progress: none
-- Last completed: S7 (chains, correlation, incidents) — 190 passed, 1 skipped
-- Next: S8 (data tooling and synthetic simulator)
+- Last completed: S8 (data tooling and synthetic simulator) — 200 passed, 1 skipped
+- Next: S9 (ML layer L4)
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-27 | S8 data tooling + synthetic simulator | `scripts/benign_activity.py` (safe office-user/developer/admin profiles, sandbox workdir, random sessions/idles, stop-file, `--dry-run`, start/end JSONL log); `eval/simulator.py` (`LabeledEvent`, seedable deterministic synthetic benign+attack sessions covering 8 attack scenarios and rules/chains); `ml/export_dataset.py` (parquet + metadata with counts/time range/hosts/sha256 + `data/registry.json` registration); `scripts/update_history_registry.py` + `REGISTRY:START/END` markers in HISTORY; config paths `datasets_dir`, `registry_path`, `benign_log_path`; pinned `pyarrow==27.0.0`, `joblib==1.6.0`; tests `test_simulator.py`, `test_benign_activity.py`, `test_export_registry.py`; GUIDE/SPEC updated | 200 passed, 1 skipped |
 | 2026-12-27 | S7 chains + correlation + incidents | `backend/correlation/tree.py` (stop-set tree root); `backend/detection/chains.py` (YAML chains, ordered steps within window, stateful per host+tree root); 3 starter chains `C001` download->chmod->exec->connect, `C002` 4-recon burst 60s, `C003` shell from non-interactive parent -> persistence write; `backend/correlation/engine.py` (noisy-OR weights, 0.7/2-layer/ lone-ML rules, 5 min window, extend same incident, open/contained/closed + idle close), `store.py` (`incidents` table); pipeline computes tree roots, persists signals, correlates newly inserted signals; replay uses fresh chain matcher; `GET /incidents`, `GET /incidents/{id}` with lineage; tests `test_chains.py`, `test_correlation.py`, `test_chain_pipeline.py`; GUIDE/SPEC updated | 190 passed, 1 skipped |
 | 2026-12-27 | S6 IOC + rules | `backend/detection/base.py` (Signal + `make_signal` deterministic uuid5, `Detector.evaluate`, `signal_process_key`); `ioc.py` (IP/domain/sha256 lists in `rules/ioc/`, score 0.95); `rules.py` (YAML validation, glob/list/not predicates, 10 supported fields) + `rules_lint.py`; `store.py` (`signals` table, idempotent insert, query filters); `pipeline.py` (enrich + detectors + persist signals); `replay.py` CLI; ingest runs pipeline via FastAPI BackgroundTasks on newly inserted events only; `GET /signals`; 25 starter rules + positive/negative fixtures; tests `test_ioc.py`, `test_rules.py`, `test_detection_pipeline.py`; GUIDE/SPEC updated | 171 passed, 1 skipped |
 | 2026-12-27 | S5 file telemetry | Config `file_watch` defaults + `scripts/audit/generate_file_rules.py` (glob expansion to existing paths, writes `98-edr-files.rules` with `-w PATH -p wa -k edr_file`); install/remove scripts copy/remove both 99 + 98 rules with same root/immutable safety; audit parser `classify_file_group`/`build_file_events` (CREATE/DELETE/NORMAL, rename via DELETE+CREATE, skip PARENT/failed), sensor emits file_change from edr_file groups and keeps exec path; fixtures `file_*.log`; tests `test_file_telemetry.py`; GUIDE/SPEC updated; `notebooks/M5_file_telemetry.ipynb` | 125 passed, 1 skipped |
@@ -64,6 +65,7 @@
 | 2026-12-27 | Incidents are stored with full signal snapshots + `tree_root`; detail endpoint computes `lineage` | Dashboard needs the timeline/signals without extra joins; lineage stays query-time accurate |
 | 2026-12-27 | Idle close is evaluated when correlating new signals (reference = signal ts) and via `close_idle_incidents` | Deterministic in tests/replay, no background cron needed |
 
+<!-- REGISTRY:START -->
 ## Data registry
 | ID | Description | Host / env | Collected on | Duration | Events | Path | sha256 |
 |---|---|---|---|---|---|---|---|
@@ -71,6 +73,7 @@
 ## Model registry
 | ID | Algorithm | Features | Trained on (data ID) | Metrics | Path | sha256 | Date |
 |---|---|---|---|---|---|---|---|
+<!-- REGISTRY:END -->
 
 ## Experiments and results
 (One entry per experiment: goal, setup, result, conclusion.)
@@ -80,6 +83,11 @@
 - **Setup:** `scripts/coverage_experiment.py` (run with `sudo -E "$(command -v python)" scripts/coverage_experiment.py`): 150 commands (30 long-lived `bash -c 'sleep 3; : m_i'`, 120 short-lived `true`, `ls /nonexistent_m_i`, `uname -a m_i`, `bash -c 'sleep 0.05; : m_i'`), each with unique marker `m_<i>`; `ProcessSensor` at 2.0 s and 0.5 s poll intervals plus `AuditdProcessSensor` at the same time; outputs `data/m3_coverage/{psutil_2s,psutil_0.5s,auditd}.jsonl` and `workload.json`.
 - **Result:** **pending** — to be filled after the root run (the M3 notebook computes coverage = detected markers / launched markers per sensor, split short/long, and shows the table and bar chart). Record `sha256` of the output files here when collected.
 - **Conclusion:** pending.
+
+| 2026-12-27 | Synthetic simulator uses deterministic uuid4 event ids from the seeded RNG; fixed start timestamp default | Same seed must yield an identical stream for reproducible ML tests/training |
+| 2026-12-27 | Benign activity logs a `start` record at launch and an `end` record at shutdown, sharing `run_id` | A crash still leaves the start of the benign window; pairs define windows for evaluation |
+| 2026-12-27 | Dataset registry lives in `data/registry.json`; HISTORY tables live between REGISTRY markers and are regenerated, never hand-edited | Keeps artifacts tracked (id, sha256) without committing data and avoids merge conflicts in HISTORY tables |
+| 2026-12-27 | `benign_activity.py` uses list argv (never shell=True), 5s timeouts, and sandbox workdir | Safe by construction on the dev host; admin sudo uses `sudo -n true` so it never prompts/hangs |
 
 ## Open issues / ideas
 - `parent_exe`/`parent_cmdline` can point at `systemd` instead of the real parent: if the launcher shell exits, Linux reparents the child to PID 1. M4 (enrichment) must treat "parent = pid 1" as "unknown parent".

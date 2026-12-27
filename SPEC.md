@@ -125,3 +125,15 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 - `incidents` table; `GET /incidents` (filters host, state, limit) and
   `GET /incidents/{id}` (adds `signals`, `techniques`, `lineage`, `tree_root`,
   `summary`).
+
+## 15. Data tooling (S8)
+- `scripts/benign_activity.py`: safe profiles office-user/developer/admin, sandbox work
+  dir under `/tmp/edr_sandbox`, random timing/sessions/idle, stop-file, logs start/end
+  records to `data/benign_runs.jsonl`.
+- `eval/simulator.py`: SYNTHETIC seedable labeled streams (benign profiles + attack
+  scenarios) as schema Events; deterministic event ids for a given seed.
+- `python -m ml.export_dataset --host H --since A --until B --id NAME` writes
+  `data/datasets/<NAME>/events.parquet` + `metadata.json` (counts, time range, hosts,
+  sha256) and registers the dataset in `data/registry.json`.
+- `scripts/update_history_registry.py` regenerates Data/Model registry tables in
+  HISTORY.md between `<!-- REGISTRY:START -->` and `<!-- REGISTRY:END -->`.

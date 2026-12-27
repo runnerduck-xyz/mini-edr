@@ -28,6 +28,7 @@ packages = [
     "backend.correlation",
     "backend.policy",
     "ml",
+    "eval",
     "scripts",
     "scripts.audit",
 ]
