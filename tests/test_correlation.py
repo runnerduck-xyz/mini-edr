@@ -57,6 +57,8 @@ def test_qualification_threshold_and_lone_ml_suppression() -> None:
     assert engine.incident_qualifies([sig(score=0.3, layer="rule"), sig(score=0.3, layer="ml")])
     # Lone ML below 0.9 never raises, even with multiple weak ML signals.
     assert not engine.incident_qualifies([sig(layer="ml", score=0.8), sig(layer="ml", score=0.8), sig(layer="ml", score=0.8)])
+    # A lone ML signal at >= 0.9 is the explicit exception and does raise.
+    assert engine.incident_qualifies([sig(layer="ml", score=0.95)])
     assert engine.incident_qualifies([sig(layer="ml", score=0.95), sig(layer="rule", score=0.8)])
 
 

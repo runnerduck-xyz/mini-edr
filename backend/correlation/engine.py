@@ -66,8 +66,10 @@ def incident_qualifies(signals: Sequence[Signal | dict[str, Any]]) -> bool:
         return False
     layers = {s["layer"] if isinstance(s, dict) else s.layer for s in signals}
     scores = [float(s["score"] if isinstance(s, dict) else s.score) for s in signals]
-    if layers == {"ml"} and max(scores) < ML_LONE_MIN_SCORE:
-        return False
+    # A lone ML layer is only trusted at very high confidence; the 0.6 ML weight
+    # alone cannot reach the 0.7 risk threshold, so this is an explicit exception.
+    if layers == {"ml"}:
+        return max(scores) >= ML_LONE_MIN_SCORE
     risk = noisy_or(signals)
     return risk >= RISK_THRESHOLD or len(layers) >= 2
 

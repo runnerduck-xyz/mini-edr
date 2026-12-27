@@ -3,12 +3,13 @@
 ## Current status
 - Last updated: 2026-12-27
 - Milestone in progress: none
-- Last completed: S8 (data tooling and synthetic simulator) — 200 passed, 1 skipped
-- Next: S9 (ML layer L4)
+- Last completed: S9 (ML layer L4) — 208 passed, 1 skipped
+- Next: S10 (policy, responder, heartbeat)
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-27 | S9 ML layer L4 | `ml/features.py` (11 exec features + rarity stats + tree tokenization + in-memory enrichment matching backend), `ml/calibration.py` (benign-validation ECDF calibrator), `ml/seq.py` (LSTM next-token model, vocab/pad/unk, windows, mean-surprisal scoring), `ml/models.py` (save/load iforest joblib & seq torch bundles with sha256 check), `ml/train.py` (`python -m ml.train --dataset <id>|--synthetic --model iforest|seq`, 70/15/15 split, metrics incl. ROC AUC/recall/precision/benign alert rate/latency, metadata.json, registry); `backend/detection/ml.py` MLDetector (iforest per exec, seq 32-token window per host+tree, threshold 0.9, evidence); pipeline/replay config `models_dir`, `ml_model` (empty disables), `ml_threshold`; correlation lone-ML>=0.9 exception; pinned `torch==2.16.0`, `pyarrow==27.0.0`; tests `test_ml.py`; GUIDE/SPEC updated | 208 passed, 1 skipped |
 | 2026-12-27 | S8 data tooling + synthetic simulator | `scripts/benign_activity.py` (safe office-user/developer/admin profiles, sandbox workdir, random sessions/idles, stop-file, `--dry-run`, start/end JSONL log); `eval/simulator.py` (`LabeledEvent`, seedable deterministic synthetic benign+attack sessions covering 8 attack scenarios and rules/chains); `ml/export_dataset.py` (parquet + metadata with counts/time range/hosts/sha256 + `data/registry.json` registration); `scripts/update_history_registry.py` + `REGISTRY:START/END` markers in HISTORY; config paths `datasets_dir`, `registry_path`, `benign_log_path`; pinned `pyarrow==27.0.0`, `joblib==1.6.0`; tests `test_simulator.py`, `test_benign_activity.py`, `test_export_registry.py`; GUIDE/SPEC updated | 200 passed, 1 skipped |
 | 2026-12-27 | S7 chains + correlation + incidents | `backend/correlation/tree.py` (stop-set tree root); `backend/detection/chains.py` (YAML chains, ordered steps within window, stateful per host+tree root); 3 starter chains `C001` download->chmod->exec->connect, `C002` 4-recon burst 60s, `C003` shell from non-interactive parent -> persistence write; `backend/correlation/engine.py` (noisy-OR weights, 0.7/2-layer/ lone-ML rules, 5 min window, extend same incident, open/contained/closed + idle close), `store.py` (`incidents` table); pipeline computes tree roots, persists signals, correlates newly inserted signals; replay uses fresh chain matcher; `GET /incidents`, `GET /incidents/{id}` with lineage; tests `test_chains.py`, `test_correlation.py`, `test_chain_pipeline.py`; GUIDE/SPEC updated | 190 passed, 1 skipped |
 | 2026-12-27 | S6 IOC + rules | `backend/detection/base.py` (Signal + `make_signal` deterministic uuid5, `Detector.evaluate`, `signal_process_key`); `ioc.py` (IP/domain/sha256 lists in `rules/ioc/`, score 0.95); `rules.py` (YAML validation, glob/list/not predicates, 10 supported fields) + `rules_lint.py`; `store.py` (`signals` table, idempotent insert, query filters); `pipeline.py` (enrich + detectors + persist signals); `replay.py` CLI; ingest runs pipeline via FastAPI BackgroundTasks on newly inserted events only; `GET /signals`; 25 starter rules + positive/negative fixtures; tests `test_ioc.py`, `test_rules.py`, `test_detection_pipeline.py`; GUIDE/SPEC updated | 171 passed, 1 skipped |
@@ -59,12 +60,19 @@
 | 2026-12-27 | Added optional `Signal.rule_id` (and `SIGNAL` store column) | Allowlist rule ids (S10) and rule traceability need the rule id; kept optional so the base contract stays compatible |
 | 2026-12-27 | Detection runs in FastAPI BackgroundTasks only for newly inserted events (duplicates skipped) | Response latency stays low; retries cannot re-fire signals |
 | 2026-12-27 | Rule fixtures: `tests/fixtures/rules/<id>.yml` with `positive`/`negative` lists of event specs | One test parametrized over every rule proves each rule fires on its positive and not its negative |
-
 | 2026-12-27 | Tree root = topmost process below the configurable stop-set; chains/correlation state keyed by (host, tree_root) | Keeps unrelated SSH/login shells apart while linking parent/child attack steps |
 | 2026-12-27 | Live ingest reuses a persistent chain matcher per database; replay builds a fresh one over stored events | Cross-batch chains work during live ingest; replay is deterministic and idempotent |
 | 2026-12-27 | Incidents are stored with full signal snapshots + `tree_root`; detail endpoint computes `lineage` | Dashboard needs the timeline/signals without extra joins; lineage stays query-time accurate |
 | 2026-12-27 | Idle close is evaluated when correlating new signals (reference = signal ts) and via `close_idle_incidents` | Deterministic in tests/replay, no background cron needed |
 
+| 2026-12-27 | Synthetic simulator uses deterministic uuid4 event ids from the seeded RNG; fixed start timestamp default | Same seed must yield an identical stream for reproducible ML tests/training |
+| 2026-12-27 | Benign activity logs a `start` record at launch and an `end` record at shutdown, sharing `run_id` | A crash still leaves the start of the benign window; pairs define windows for evaluation |
+| 2026-12-27 | Dataset registry lives in `data/registry.json`; HISTORY tables live between REGISTRY markers and are regenerated, never hand-edited | Keeps artifacts tracked (id, sha256) without committing data and avoids merge conflicts in HISTORY tables |
+| 2026-12-27 | `benign_activity.py` uses list argv (never shell=True), 5s timeouts, and sandbox workdir | Safe by construction on the dev host; admin sudo uses `sudo -n true` so it never prompts/hangs |
+| 2026-12-27 | ML calibration uses the empirical CDF of held-out benign validation raw anomalies; raw anomaly is negated sklearn score_samples (IForest) or mean surprisal (LSTM) | Same interpretation for both models; monotonic by construction and easy to explain |
+| 2026-12-27 | `ml_model: ""` disables the ML layer; non-empty loads `models_dir/<id>` in the pipeline; replay constructs a fresh detector | Opt-in keeps older configs/tests unchanged; fresh windows make replay deterministic |
+| 2026-12-27 | Lone ML incident exception: any lone ML signal with score >= 0.9 raises even though 0.6 weight alone is below the 0.7 risk threshold | Matches the S7 contract wording ("below 0.9 never raises") while keeping weak ML noise suppressed |
+| 2026-12-27 | ML model artifacts are saved to `models/<id>/` and registered with sha256 in `data/registry.json`; synthetic training is clearly flagged `synthetic: true` | Models/data stay out of git but are traceable for experiments and the dashboard |
 <!-- REGISTRY:START -->
 ## Data registry
 | ID | Description | Host / env | Collected on | Duration | Events | Path | sha256 |
@@ -73,6 +81,8 @@
 ## Model registry
 | ID | Algorithm | Features | Trained on (data ID) | Metrics | Path | sha256 | Date |
 |---|---|---|---|---|---|---|---|
+| iforest-synth | isolation-forest | exe_rarity,pair_rarity,lineage_depth,cmdline_length,cmdline_entropy,arg_count,base64_like_token,exe_dir_class,is_root,hour_sin,hour_cos | synthetic | {"attack_recall": 0.2857, "benign_alert_rate": 0.1765, "n_scored": 73, "precision": 0.8421, "roc_auc": 0.7437, "scoring_latency_ms_mean": 5.8762, "scoring_latency_ms_p95": 6.4018, "threshold": 0.9} | /home/issam/mini-edr/models/iforest-synth | 586c97db65a8b79120a51cbab5eddd40ad1431baa7260d3f0c76f6e874af6f24 | 2026-12-27 |
+| seq-synth | lstm-next-token | exe_basename,NET:port_class,FILE:path_class | synthetic | {"attack_recall": 0.64, "benign_alert_rate": 0.1579, "n_scored": 69, "precision": 0.9143, "roc_auc": 0.6621, "scoring_latency_ms_mean": 0.2475, "scoring_latency_ms_p95": 0.2646, "threshold": 0.9} | /home/issam/mini-edr/models/seq-synth | c09658c56f5063d62e73fb2e928e51e9ac5ad2d4ec85a49b2b1f54a46203a73a | 2026-12-27 |
 <!-- REGISTRY:END -->
 
 ## Experiments and results
@@ -84,10 +94,12 @@
 - **Result:** **pending** — to be filled after the root run (the M3 notebook computes coverage = detected markers / launched markers per sensor, split short/long, and shows the table and bar chart). Record `sha256` of the output files here when collected.
 - **Conclusion:** pending.
 
-| 2026-12-27 | Synthetic simulator uses deterministic uuid4 event ids from the seeded RNG; fixed start timestamp default | Same seed must yield an identical stream for reproducible ML tests/training |
-| 2026-12-27 | Benign activity logs a `start` record at launch and an `end` record at shutdown, sharing `run_id` | A crash still leaves the start of the benign window; pairs define windows for evaluation |
-| 2026-12-27 | Dataset registry lives in `data/registry.json`; HISTORY tables live between REGISTRY markers and are regenerated, never hand-edited | Keeps artifacts tracked (id, sha256) without committing data and avoids merge conflicts in HISTORY tables |
-| 2026-12-27 | `benign_activity.py` uses list argv (never shell=True), 5s timeouts, and sandbox workdir | Safe by construction on the dev host; admin sudo uses `sudo -n true` so it never prompts/hangs |
+
+### EXP-S9-01: synthetic ML baseline
+- **Goal:** prove the ML training/calibration/reload pipeline end to end on the clearly synthetic simulator before real benign data exists.
+- **Setup:** `python -m ml.train --synthetic --model iforest --id iforest-synth --benign-sessions 12 --attack-sessions 16` and same for `--model seq --epochs 5`; chrono 70/15/15 benign split, attacks held out in test; calibrated ECDF threshold 0.9.
+- **Result:** iforest-synth `sha256=586c97db65a8b79120a51cbab5eddd40ad1431baa7260d3f0c76f6e874af6f24` — ROC AUC 0.744, attack recall 0.286, precision 0.842, benign alert rate 0.176, mean scoring latency 5.88 ms/event. seq-synth `sha256=c09658c56f5063d62e73fb2e928e51e9ac5ad2d4ec85a49b2b1f54a46203a73a` — ROC AUC 0.662, attack recall 0.640, precision 0.914, benign alert rate 0.158, mean scoring latency 0.25 ms/event. Both registered in `data/registry.json` (artifacts under gitignored `models/`).
+- **Conclusion:** pipeline works and models are reproducible/reloadable; synthetic data is too simple/small for good recall and benign alert rate (~15% at the 0.9 ECDF threshold is expected by definition), so real benign + attack data is required before trusting thresholds.
 
 ## Open issues / ideas
 - `parent_exe`/`parent_cmdline` can point at `systemd` instead of the real parent: if the launcher shell exits, Linux reparents the child to PID 1. M4 (enrichment) must treat "parent = pid 1" as "unknown parent".
@@ -100,3 +112,4 @@
 - SQLite is single-writer: WAL keeps readers unblocked, but a future multi-worker uvicorn deployment would need one writer process or a queue in front of the DB.
 - M3 integration test `tests/test_audit_integration.py` (`@pytest.mark.audit`) is skipped until run as root with the edr_exec rules installed; coverage experiment results also pending the root run.
 - Jupyter kernel `mini-edr` was installed with `--user` (lives in `~/.local/share/jupyter/kernels`), so it is visible outside the venv too.
+- S9 models are trained on the synthetic simulator only; collect real benign activity + controlled attack data before tuning thresholds or trusting precision/recall. At an ECDF threshold of 0.9 the benign alert rate is ~10% by construction.

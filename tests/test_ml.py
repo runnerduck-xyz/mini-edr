@@ -1,0 +1,295 @@
+"""ML layer tests: calibration, training both models, reload, detector, latency."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from agent.schema import new_event
+from backend.detection.ml import MLDetector
+from backend.detection.pipeline import create_ml_detector
+from backend.detection.pipeline import run_detection
+from backend.detection.store import query_signals
+from backend.storage import db
+from eval.simulator import events_only, generate_labeled_events
+from ml.calibration import ECDFCalibrator
+from ml.export_dataset import export_dataset
+from ml.features import EXEC_FEATURE_NAMES, enrich_events_in_memory
+from ml.models import IForestModel, SequenceModelBundle, load_model, sha256_file
+from ml.seq import build_vocab, encode_tokens
+from ml.train import train_model
+
+
+def _check_monotonic(values: list[float]) -> None:
+    assert values == sorted(values)
+
+
+def test_ecdf_calibration_monotonic_and_bounded() -> None:
+    calibrator = ECDFCalibrator([0.1, 0.5, 0.5, 1.0])
+    raw = [-2.0, 0.0, 0.1, 0.4, 0.5, 0.75, 1.0, 5.0]
+    mapped = [calibrator.transform(value) for value in raw]
+    assert mapped == [0.0, 0.0, 0.25, 0.25, 0.75, 0.75, 1.0, 1.0]
+    _check_monotonic(mapped)
+    assert all(0.0 <= value <= 1.0 for value in mapped)
+    empty = ECDFCalibrator([])
+    assert empty.transform(1.0) == 0.0
+    roundtrip = ECDFCalibrator.from_dict(calibrator.to_dict())
+    assert roundtrip.transform(0.5) == calibrator.transform(0.5)
+
+
+@pytest.fixture(scope="module")
+def trained(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    root = tmp_path_factory.mktemp("ml")
+    models_dir = root / "models"
+    registry = root / "registry.json"
+    iforest = train_model(
+        model="iforest",
+        synthetic=True,
+        model_id="iforest-t",
+        seed=7,
+        models_dir=models_dir,
+        registry_path=registry,
+        n_benign_sessions=10,
+        n_attack_sessions=16,
+    )
+    seq = train_model(
+        model="seq",
+        synthetic=True,
+        model_id="seq-t",
+        seed=7,
+        epochs=3,
+        models_dir=models_dir,
+        registry_path=registry,
+        n_benign_sessions=10,
+        n_attack_sessions=16,
+    )
+    return {
+        "root": root,
+        "models_dir": models_dir,
+        "registry": registry,
+        "iforest": iforest,
+        "seq": seq,
+    }
+
+
+def test_iforest_training_saves_metadata_registry_and_reloads(trained: dict[str, Any]) -> None:
+    models_dir: Path = trained["models_dir"]
+    metadata = trained["iforest"]
+    directory = models_dir / "iforest-t"
+    assert (directory / "metadata.json").exists()
+    artifact = directory / metadata["artifact"]
+    assert artifact.exists()
+    assert metadata["kind"] == "iforest"
+    assert metadata["data_id"] == "synthetic"
+    assert metadata["synthetic"] is True
+    assert metadata["features"] == EXEC_FEATURE_NAMES
+    assert metadata["threshold"] == 0.9
+    assert metadata["date"]
+    assert metadata["sha256"] == sha256_file(artifact)
+    assert "train_events" in metadata["params"]
+    for key in ("n_scored", "benign_alert_rate", "roc_auc", "attack_recall", "precision"):
+        assert key in metadata["metrics"]
+    assert metadata["metrics"]["scoring_latency_ms_mean"] >= 0
+    assert metadata["metrics"]["scoring_latency_ms_p95"] >= metadata["metrics"]["scoring_latency_ms_mean"]
+
+    registry = json.loads(trained["registry"].read_text())
+    assert {item["id"] for item in registry["models"]} == {"iforest-t", "seq-t"}
+    entry = next(item for item in registry["models"] if item["id"] == "iforest-t")
+    assert entry["sha256"] == metadata["sha256"]
+    assert entry["trained_on"] == "synthetic"
+
+    loaded, loaded_meta = load_model("iforest-t", models_dir=models_dir)
+    assert isinstance(loaded, IForestModel)
+    assert loaded_meta["sha256"] == metadata["sha256"]
+
+    # Reload gives the same score as the detector's loaded model.
+    items = generate_labeled_events(seed=7, n_benign_sessions=1, n_attack_sessions=3)
+    enriched = enrich_events_in_memory(events_only(items))
+    target = next(e for e in enriched if e.event.type == "process_exec")
+    detector = MLDetector("iforest-t", threshold=0.0, models_dir=models_dir)
+    assert detector.bundle.score(target) == pytest.approx(loaded.score(target))
+    assert 0.0 <= detector.bundle.score(target) <= 1.0
+
+
+def test_seq_training_saves_metadata_and_reloads_identically(trained: dict[str, Any]) -> None:
+    models_dir: Path = trained["models_dir"]
+    metadata = trained["seq"]
+    directory = models_dir / "seq-t"
+    artifact = directory / metadata["artifact"]
+    assert artifact.exists()
+    assert metadata["kind"] == "seq"
+    assert metadata["algorithm"] == "lstm-next-token"
+    assert metadata["sha256"] == sha256_file(artifact)
+    assert metadata["vocab_size"] >= 3
+    assert metadata["params"]["window"] == 32
+    assert "roc_auc" in metadata["metrics"]
+    assert metadata["metrics"]["n_scored"] > 0
+
+    loaded, _ = load_model("seq-t", models_dir=models_dir)
+    assert isinstance(loaded, SequenceModelBundle)
+    detector = MLDetector("seq-t", threshold=0.0, models_dir=models_dir)
+    items = generate_labeled_events(seed=11, n_benign_sessions=1, n_attack_sessions=2)
+    enriched = enrich_events_in_memory(events_only(items))
+    first = detector.evaluate_batch(enriched)
+    second = MLDetector("seq-t", threshold=0.0, models_dir=models_dir).evaluate_batch(enriched)
+    assert first
+    assert [s.score for s in first] == [s.score for s in second]
+    assert all(s.layer == "ml" and s.rule_id == "ML-seq" for s in first)
+    assert all(0.0 <= s.score <= 1.0 for s in first)
+    assert all(s.evidence_event_ids for s in first)
+
+    # Unknown tokens map to <unk> instead of crashing.
+    vocab = build_vocab([["bash", "ls", "curl"]])
+    assert encode_tokens(["bash", "never-seen"], vocab)[1] == 1
+    assert vocab[0] == "<pad>" and vocab[1] == "<unk>"
+
+
+def test_sequence_detector_window_and_tree_state(trained: dict[str, Any]) -> None:
+    models_dir: Path = trained["models_dir"]
+    root = new_event(
+        "h1",
+        "process_exec",
+        ts="2026-01-05T09:00:00.000Z",
+        source="auditd",
+        process={
+            "pid": 50,
+            "ppid": 812,
+            "start_time": 50.0,
+            "exe": "/bin/bash",
+            "cmdline": "bash",
+            "user": "alice",
+            "parent_exe": "/usr/sbin/sshd",
+        },
+    )
+    events = [root] + [
+        new_event(
+            "h1",
+            "process_exec",
+            ts=f"2026-01-05T09:00:0{second}.000Z",
+            source="auditd",
+            process={
+                "pid": 100 + second,
+                "ppid": 50,
+                "start_time": 100.0 + second,
+                "exe": "/usr/bin/ls",
+                "cmdline": "ls",
+                "user": "alice",
+                "parent_exe": "/bin/bash",
+            },
+        )
+        for second in range(1, 4)
+    ]
+    enriched = enrich_events_in_memory(events)
+    detector = MLDetector("seq-t", threshold=0.0, models_dir=models_dir)
+    signals = [detector.evaluate(item) for item in enriched]
+    # First event in a tree has no history, later events get a score.
+    assert signals[0] == []
+    assert all(len(one) == 1 for one in signals[1:])
+    evidence = signals[-1][0].evidence_event_ids
+    assert evidence[-1] == events[-1].event_id
+    assert len(evidence) <= 4
+    assert detector._histories  # window state exists per (host, tree root)
+    detector.reset()
+    assert detector._histories == {}
+
+
+def test_iforest_detector_emits_signals_and_measures_latency(trained: dict[str, Any]) -> None:
+    models_dir: Path = trained["models_dir"]
+    items = generate_labeled_events(seed=5, n_benign_sessions=2, n_attack_sessions=4)
+    enriched = enrich_events_in_memory(events_only(items))
+    execs = [e for e in enriched if e.event.type == "process_exec"][:25]
+
+    detector = MLDetector("iforest-t", threshold=0.0, models_dir=models_dir)
+    start = time.perf_counter()
+    emitted = []
+    for item in execs:
+        emitted.extend(detector.evaluate(item))
+    elapsed = time.perf_counter() - start
+    mean_ms = (elapsed / max(1, len(execs))) * 1000.0
+    assert len(emitted) == len(execs)
+    assert all(s.layer == "ml" and s.rule_id == "ML-iforest" for s in emitted)
+    assert all(0.0 <= s.score <= 1.0 for s in emitted)
+    assert mean_ms < 500.0  # generous bound; typical is a few ms
+    print(f"iforest scoring latency: {mean_ms:.3f} ms/event")
+
+    # Non-exec events are ignored by the exec-feature model.
+    net_event = next(e for e in enriched if e.event.type == "net_connect")
+    assert detector.evaluate(net_event) == []
+
+    strict = MLDetector("iforest-t", threshold=1.01, models_dir=models_dir)
+    assert all(strict.evaluate(item) == [] for item in execs[:10])
+
+
+def test_pipeline_applies_ml_detector_and_stores_ml_signals(
+    trained: dict[str, Any], tmp_path: Path
+) -> None:
+    models_dir: Path = trained["models_dir"]
+    db_file = tmp_path / "events.db"
+    db.init_db(db_file)
+    items = generate_labeled_events(seed=2, n_benign_sessions=0, n_attack_sessions=3)
+    events = events_only(items)
+    payload_event = next(
+        event
+        for event in events
+        if event.type == "process_exec"
+        and event.process is not None
+        and event.process.exe == "/tmp/payload"
+    )
+    db.insert_events([payload_event], db_file)
+    detector = MLDetector("iforest-t", threshold=0.0, models_dir=models_dir)
+    result = run_detection(
+        [payload_event],
+        db_path=db_file,
+        detectors=[],
+        ml_detector=detector,
+        config={"tree_stop_set": ["systemd", "sshd"]},
+    )
+    assert result["signals"] == 1
+    stored = query_signals(layer="ml", db_path=db_file)
+    assert len(stored) == 1
+    assert stored[0]["rule_id"] == "ML-iforest"
+    assert stored[0]["score"] >= 0.8  # /tmp/payload is unseen in benign data
+
+
+def test_train_on_exported_dataset(tmp_path: Path) -> None:
+    items = generate_labeled_events(seed=3, n_benign_sessions=5, n_attack_sessions=0)
+    events = events_only(items)[:80]
+    db_file = tmp_path / "events.db"
+    db.init_db(db_file)
+    db.insert_events(events, db_file)
+    datasets_dir = tmp_path / "datasets"
+    registry = tmp_path / "registry.json"
+    exported = export_dataset(
+        dataset_id="ds-small",
+        host=events[0].host,
+        db_path=db_file,
+        datasets_dir=datasets_dir,
+        registry_path=registry,
+        description="small synthetic export",
+    )
+    assert exported["counts"]["total"] == len(events)
+
+    metadata = train_model(
+        model="iforest",
+        dataset_id="ds-small",
+        synthetic=False,
+        models_dir=tmp_path / "models",
+        registry_path=registry,
+        datasets_dir=datasets_dir,
+    )
+    assert metadata["data_id"] == "ds-small"
+    assert metadata["synthetic"] is False
+    assert metadata["metrics"]["n_scored"] > 0
+    assert metadata["metrics"]["benign_alert_rate"] is not None
+    assert "attack_recall" not in metadata["metrics"]
+    saved = tmp_path / "models" / metadata["id"] / "metadata.json"
+    assert json.loads(saved.read_text())["sha256"] == metadata["sha256"]
+
+
+def test_ml_layer_disabled_by_default() -> None:
+    assert create_ml_detector({"ml_model": ""}) is None
+    assert create_ml_detector({}) is None

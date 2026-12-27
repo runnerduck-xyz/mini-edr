@@ -61,3 +61,10 @@ tree_stop_set: ["systemd", "init", "sshd", "login", "gdm*", "lightdm", "sddm", "
 datasets_dir: "data/datasets"
 registry_path: "data/registry.json"
 benign_log_path: "data/benign_runs.jsonl"
+
+# S9: trained ML models (saved under models/<id>/, gitignored) and the active model.
+# Leave ml_model empty to disable the ML layer; set it to a model id such as
+# "iforest-synth" (or an absolute path) to load it in the detection pipeline.
+models_dir: "models"
+ml_model: ""
+ml_threshold: 0.9

@@ -35,6 +35,7 @@ PATH_KEYS = (
     "datasets_dir",
     "registry_path",
     "benign_log_path",
+    "models_dir",
 )
 
 # Optional keys with defaults (M3 keys stay optional so older configs still load).
@@ -76,6 +77,11 @@ DEFAULTS: dict[str, Any] = {
     "datasets_dir": "data/datasets",
     "registry_path": "data/registry.json",
     "benign_log_path": "data/benign_runs.jsonl",
+    "models_dir": "models",
+    # S9: ML layer. Empty ml_model disables ML detection; set to a model id under
+    # models_dir (or an absolute path) to enable it.
+    "ml_model": "",
+    "ml_threshold": 0.9,
 }
 PROCESS_SOURCES = ("psutil", "auditd")
 

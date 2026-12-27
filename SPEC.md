@@ -119,7 +119,8 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 - Correlation groups signals by (host, tree root) in a 5-minute sliding window.
   `risk = noisy_OR(score * layer_weight)` with weights ioc 1.0, chain 1.0, rule 0.9,
   ml 0.6, capped at 1.0. An incident is raised when risk >= 0.7 OR at least 2
-  distinct layers fired; a lone ML layer with all scores < 0.9 never raises one.
+  distinct layers fired. A lone ML layer with all scores < 0.9 never raises one; a
+  lone ML signal with score >= 0.9 raises one (explicit exception to the risk sum).
   The same incident is extended as signals arrive (never duplicated). States: open,
   contained, closed after 10 idle minutes.
 - `incidents` table; `GET /incidents` (filters host, state, limit) and
@@ -137,3 +138,28 @@ uses `resolve_process(host, pid, ts)` during enrichment.
   sha256) and registers the dataset in `data/registry.json`.
 - `scripts/update_history_registry.py` regenerates Data/Model registry tables in
   HISTORY.md between `<!-- REGISTRY:START -->` and `<!-- REGISTRY:END -->`.
+
+
+## 16. ML layer L4 (S9)
+- Model A (Isolation Forest) scores each `process_exec` using 11 fixed features:
+  exe rarity, `(parent_exe, exe)` pair rarity, lineage depth, cmdline length, cmdline
+  entropy, arg count, base64-like token flag, exe dir class (0 system, 1 home, 2 tmp,
+  3 other), is_root, hour-of-day sin/cos. Rarities are learned from the benign
+  training split only.
+- Model B (DeepLog-style LSTM next-token predictor) tokens per process tree are the
+  exe basename, `NET:<port_class>` (exact 22/53/80/443, else high/low) and
+  `FILE:<path_class>` (tmp/ssh/cron/systemd/etc_auth/etc/home/other), plus AUTH
+  ok/fail. Vocabulary indices 0=`<pad>`, 1=`<unk>`, then tokens by frequency/name.
+  Window is 32 tokens; the raw anomaly is the mean surprisal of the last 4 events.
+- Calibration maps raw anomaly (higher = more anomalous) to [0,1] with the ECDF of
+  held-out benign validation raw scores. The mapping is monotonic non-decreasing.
+- Training: `python -m ml.train --dataset <id> --model iforest|seq` (add `--synthetic`
+  for the synthetic development stream). It saves `models/<id>/` (artifact +
+  `metadata.json` with data id, features, params, metrics, date, sha256) and registers
+  the model in `data/registry.json`. Dataset inputs need an existing export; labels
+  are used only when present (synthetic).
+- `MLDetector` implements `Detector` (layer `ml`) and loads `ml_model` from config
+  under `models_dir`; empty `ml_model` disables the layer. Signals are emitted only
+  when calibrated score >= `ml_threshold` (default 0.9), with `rule_id`
+  `ML-iforest` or `ML-seq` and evidence event ids. The sequence model keeps a
+  32-token window per `(host, tree_root)`.

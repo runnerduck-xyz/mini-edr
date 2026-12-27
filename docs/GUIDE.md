@@ -187,3 +187,62 @@ pytest -q tests/test_simulator.py tests/test_benign_activity.py tests/test_expor
 `events.parquet` (one row per event with flattened columns plus `raw_json`) and
 `metadata.json`; the registry entry carries the parquet sha256 so artifacts are
 traceable without committing data.
+
+
+## S9: ML layer L4 (Isolation Forest + sequence LSTM)
+
+**What it does.**
+- **Model A, Isolation Forest** looks at one `process_exec` at a time and scores how
+  unusual it is: rare executable, rare parent->child pair, deep lineage, long or
+  high-entropy command line, many arguments, base64-looking token, executable in
+  `/tmp`/home vs system dirs, root user, and time of day (sin/cos). Rarity
+  statistics come from the benign training split only.
+- **Model B, sequence model** is a small LSTM trained to predict the next token in
+  a process tree. Tokens are the executable basename, `NET:<port class>`, and
+  `FILE:<path class>`. It keeps a window of 32 tokens per `(host, tree root)` and
+  scores the mean surprisal (how surprised the model is) of the last few events; an
+  unknown token maps to `<unk>` instead of crashing.
+- **Calibration** turns raw anomaly values into [0,1] with the empirical CDF of a
+  held-out benign validation split: score 0.95 means more anomalous than 95% of
+  benign validation events. Higher raw anomaly always gives an equal or higher score.
+- **MLDetector** loads the configured active model (`ml_model` in `config.yaml`,
+  under `models_dir`) and emits signals with layer `ml`, `rule_id=ML-iforest` or
+  `ML-seq`, only when the calibrated score >= `ml_threshold` (default 0.9).
+  Leave `ml_model: ""` to keep the ML layer disabled. The pipeline runs it with
+  every ingest/replay; correlation treats a lone ML signal as incident-worthy only
+  at score >= 0.9.
+
+**How to run.**
+
+```bash
+# train on the synthetic development stream (clearly synthetic)
+python -m ml.train --synthetic --model iforest --id iforest-synth
+python -m ml.train --synthetic --model seq --id seq-synth
+# train on an exported real/simulated dataset
+python -m ml.train --dataset <dataset-id> --model iforest
+# enable it in config.yaml: ml_model: "iforest-synth" (and optionally ml_threshold)
+python -m backend.detection.replay --host synthetic-host
+```
+
+Training saves `models/<id>/` (gitignored) with `model.joblib` or `model.pt`,
+`metadata.json` (data id, features, params, metrics, sha256, date), and registers
+the model in `data/registry.json`; rerun `python scripts/update_history_registry.py`
+to refresh the HISTORY registry tables.
+
+**How to test.**
+
+```bash
+pytest -q tests/test_ml.py
+```
+
+The tests train both models on synthetic data, check metadata/sha256/registry,
+verify ECDF monotonicity, reload the saved models and compare scores, exercise
+window/tree state, measure scoring latency (printed in ms/event), and run the
+pipeline to confirm ML signals are stored.
+
+**How to read the output.** `metadata.json` `metrics` shows the calibrated ROC AUC
+(if both labels are present), attack recall/precision at the threshold, benign
+alert rate on the held-out split, and scoring latency; `params` records training
+hyperparameters and split sizes. In `GET /signals?layer=ml` each ML signal carries
+the calibrated score and the evidence event ids (`ML-seq` includes the recent
+window tokens' events).

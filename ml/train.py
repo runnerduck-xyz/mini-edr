@@ -1,0 +1,485 @@
+"""Train an L4 ML model on a dataset (or synthetic development stream).
+
+Usage:
+    python -m ml.train --dataset syn-001 --model iforest
+    python -m ml.train --synthetic --model iforest --id iforest-synth
+    python -m ml.train --synthetic --model seq --id seq-synth
+
+The model directory is models/<id>/ with metadata.json (data id, features, params,
+metrics, sha256, date). The model is also registered in data/registry.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+from sklearn.ensemble import IsolationForest
+
+from agent.config import load_config
+from agent.schema import Event
+from backend.correlation.tree import DEFAULT_STOP_SET
+from backend.enrichment.processes import EnrichedEvent
+from eval.simulator import generate_labeled_events
+from ml.calibration import ECDFCalibrator
+from ml.export_dataset import register_artifact
+from ml.features import (
+    EXEC_FEATURE_NAMES,
+    FeatureStats,
+    enrich_events_in_memory,
+    extract_exec_features,
+    token_sequences_by_tree,
+)
+from ml.models import (
+    save_iforest_bundle,
+    save_sequence_bundle,
+    sha256_file,
+    write_metadata,
+)
+from ml.seq import (
+    DEFAULT_SPAN,
+    DEFAULT_WINDOW,
+    iter_sequence_raw_scores,
+    raw_score_tokens,
+    train_sequence_model,
+)
+
+DEFAULT_THRESHOLD = 0.9
+TEST_FRACTION_NOTE = "70% train / 15% benign calibration / last 15% + attacks test"
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _split_three(items: list[Any]) -> tuple[list[Any], list[Any], list[Any]]:
+    """Chronological 70/15/15 split that always keeps train and calibration non-empty."""
+    n = len(items)
+    if n == 0:
+        return [], [], []
+    if n == 1:
+        return items, items, []
+    if n == 2:
+        return items[:1], items[1:], items[1:]
+    train_end = min(max(1, int(n * 0.7)), n - 2)
+    calib_end = min(max(train_end + 1, int(n * 0.85)), n - 1)
+    return items[:train_end], items[train_end:calib_end], items[calib_end:]
+
+
+def load_training_data(
+    *,
+    dataset_id: str | None,
+    synthetic: bool,
+    seed: int,
+    datasets_dir: str | Path,
+    n_benign_sessions: int = 24,
+    n_attack_sessions: int = 16,
+) -> tuple[list[Event], dict[str, str], str]:
+    """Return (events, labels by event_id, resolved data id)."""
+    if synthetic:
+        items = generate_labeled_events(
+            seed=seed,
+            n_benign_sessions=n_benign_sessions,
+            n_attack_sessions=n_attack_sessions,
+        )
+        events = [item.event for item in items]
+        labels = {item.event.event_id: item.label for item in items}
+        return events, labels, dataset_id or "synthetic"
+
+    if not dataset_id:
+        raise ValueError("provide --dataset <id> or --synthetic")
+    folder = Path(datasets_dir) / dataset_id
+    parquet = folder / "events.parquet"
+    if not parquet.exists():
+        raise FileNotFoundError(f"dataset not found: {parquet}")
+    import pandas as pd
+
+    frame = pd.read_parquet(parquet, columns=["raw_json"])
+    events = [Event.model_validate_json(raw) for raw in frame["raw_json"].tolist()]
+    # Dataset exports have no ground-truth labels; treat all stored events as benign.
+    labels = {event.event_id: "benign" for event in events}
+    return events, labels, dataset_id
+
+
+def evaluate_scores(
+    scored: Sequence[tuple[float, str]], *, threshold: float
+) -> dict[str, Any]:
+    """Compact metrics for calibrated (score, label) pairs."""
+    from sklearn.metrics import roc_auc_score
+
+    if not scored:
+        return {"n_scored": 0, "threshold": threshold}
+    scores = [float(score) for score, _ in scored]
+    labels = [label for _, label in scored]
+    benign = [score for score, label in scored if label == "benign"]
+    attacks = [score for score, label in scored if label == "attack"]
+    metrics: dict[str, Any] = {
+        "n_scored": len(scored),
+        "threshold": threshold,
+        "benign_alert_rate": round(
+            sum(1 for score in benign if score >= threshold) / len(benign), 4
+        )
+        if benign
+        else None,
+    }
+    if attacks:
+        metrics["attack_recall"] = round(
+            sum(1 for score in attacks if score >= threshold) / len(attacks), 4
+        )
+    if benign and attacks:
+        y_true = [1 if label == "attack" else 0 for label in labels]
+        if len(set(y_true)) == 2:
+            metrics["roc_auc"] = round(float(roc_auc_score(y_true, scores)), 4)
+        tp = sum(1 for s, l in scored if l == "attack" and s >= threshold)
+        fp = sum(1 for s, l in scored if l == "benign" and s >= threshold)
+        metrics["precision"] = round(tp / (tp + fp), 4) if (tp + fp) else 0.0
+    return metrics
+
+
+def train_iforest(
+    *,
+    events: list[Event],
+    labels: dict[str, str],
+    model_id: str,
+    data_id: str,
+    synthetic: bool,
+    seed: int,
+    threshold: float,
+    models_dir: str | Path,
+    registry_path: str | Path,
+    stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
+) -> dict[str, Any]:
+    """Train Model A (Isolation Forest) on per-process_exec features."""
+    enriched = enrich_events_in_memory(events)
+    execs = [e for e in enriched if e.event.type == "process_exec"]
+    benign_execs = sorted(
+        [e for e in execs if labels.get(e.event.event_id, "benign") == "benign"],
+        key=lambda item: item.event.ts,
+    )
+    train_events, calib_events, test_benign = _split_three(benign_execs)
+    test_events = test_benign + [
+        e for e in execs if labels.get(e.event.event_id) == "attack"
+    ]
+    if len(train_events) < 2:
+        raise ValueError("need at least two benign process_exec events to train")
+
+    stats = FeatureStats.from_enriched(train_events)
+    matrix = np.asarray(
+        [extract_exec_features(event, stats) for event in train_events], dtype=float
+    )
+    sklearn_model = IsolationForest(
+        n_estimators=100,
+        contamination="auto",
+        random_state=seed,
+        n_jobs=1,
+    )
+    sklearn_model.fit(matrix)
+
+    def raw_of(event: EnrichedEvent) -> float:
+        features = np.asarray([extract_exec_features(event, stats)], dtype=float)
+        return float(-sklearn_model.score_samples(features)[0])
+
+    calib_raw = [raw_of(event) for event in calib_events] or [
+        raw_of(event) for event in train_events
+    ]
+    calibrator = ECDFCalibrator(calib_raw)
+
+    scored: list[tuple[float, str]] = []
+    latencies_ms: list[float] = []
+    for event in test_events:
+        start = time.perf_counter()
+        raw = raw_of(event)
+        score = calibrator.transform(raw)
+        latencies_ms.append((time.perf_counter() - start) * 1000.0)
+        scored.append((score, labels.get(event.event.event_id, "benign")))
+
+    metrics = evaluate_scores(scored, threshold=threshold)
+    if latencies_ms:
+        metrics["scoring_latency_ms_mean"] = round(float(np.mean(latencies_ms)), 4)
+        metrics["scoring_latency_ms_p95"] = round(
+            float(np.percentile(latencies_ms, 95)), 4
+        )
+
+    model_dir = Path(models_dir) / model_id
+    artifact, digest = save_iforest_bundle(
+        model_dir,
+        model_id=model_id,
+        sklearn_model=sklearn_model,
+        stats=stats,
+        calibrator=calibrator,
+    )
+    created = _now_iso()
+    metadata: dict[str, Any] = {
+        "id": model_id,
+        "kind": "iforest",
+        "algorithm": "isolation-forest",
+        "data_id": data_id,
+        "trained_on": data_id,
+        "synthetic": synthetic,
+        "features": list(EXEC_FEATURE_NAMES),
+        "params": {
+            "n_estimators": 100,
+            "contamination": "auto",
+            "random_state": seed,
+            "train_events": len(train_events),
+            "calibration_events": len(calib_events),
+            "calibration_method": "benign-validation ECDF",
+        },
+        "metrics": metrics,
+        "threshold": threshold,
+        "artifact": artifact.name,
+        "sha256": digest,
+        "date": date.today().isoformat(),
+        "created_ts": created,
+    }
+    write_metadata(model_dir, metadata)
+    register_artifact(_registry_entry(model_dir, metadata), registry_path)
+    return metadata
+
+
+def train_seq(
+    *,
+    events: list[Event],
+    labels: dict[str, str],
+    model_id: str,
+    data_id: str,
+    synthetic: bool,
+    seed: int,
+    threshold: float,
+    epochs: int,
+    models_dir: str | Path,
+    registry_path: str | Path,
+    stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
+) -> dict[str, Any]:
+    """Train Model B (DeepLog-style LSTM next-token predictor) per tree."""
+    enriched = enrich_events_in_memory(events)
+    benign = sorted(
+        [e for e in enriched if labels.get(e.event.event_id, "benign") == "benign"],
+        key=lambda item: item.event.ts,
+    )
+    train_events, calib_events, test_benign = _split_three(benign)
+    attack_events = [
+        e for e in enriched if labels.get(e.event.event_id) == "attack"
+    ]
+
+    def sequences_for(items: list[EnrichedEvent]) -> list[tuple[list[str], list[str]]]:
+        grouped = token_sequences_by_tree(items, stop_set)
+        result: list[tuple[list[str], list[str]]] = []
+        for key in sorted(grouped):
+            pairs = grouped[key]
+            tokens = [token for _, token in pairs]
+            ids = [event_id for event_id, _ in pairs]
+            result.append((tokens, ids))
+        return result
+
+    train_sequences = [tokens for tokens, _ in sequences_for(train_events) if len(tokens) >= 2]
+    if not train_sequences:
+        raise ValueError("need at least one benign tree sequence with two events")
+
+    model, vocab, params = train_sequence_model(
+        train_sequences,
+        seed=seed,
+        epochs=epochs,
+        window=DEFAULT_WINDOW,
+    )
+    window = int(params["window"])
+    span = DEFAULT_SPAN
+
+    calib_sequences = [tokens for tokens, _ in sequences_for(calib_events) if len(tokens) >= 2]
+    if not calib_sequences:
+        calib_sequences = train_sequences
+    calib_raw = iter_sequence_raw_scores(
+        model, vocab, calib_sequences, window=window, span=span
+    )
+    if not calib_raw:
+        raise ValueError("no calibration scores for sequence model")
+    calibrator = ECDFCalibrator(calib_raw)
+
+    evaluated: list[tuple[list[str], list[str]]] = (
+        sequences_for(test_benign) + sequences_for(attack_events)
+    )
+    scored: list[tuple[float, str]] = []
+    latencies_ms: list[float] = []
+    for tokens, ids in evaluated:
+        if len(tokens) < 2:
+            continue
+        for index in range(1, len(tokens)):
+            slice_tokens = tokens[max(0, index - window) : index + 1]
+            start = time.perf_counter()
+            raw = raw_score_tokens(
+                model, vocab, slice_tokens, window=window, span=span
+            )
+            score = calibrator.transform(raw) if raw is not None else 0.0
+            latencies_ms.append((time.perf_counter() - start) * 1000.0)
+            scored.append((score, labels.get(ids[index], "benign")))
+
+    metrics = evaluate_scores(scored, threshold=threshold)
+    if latencies_ms:
+        metrics["scoring_latency_ms_mean"] = round(float(np.mean(latencies_ms)), 4)
+        metrics["scoring_latency_ms_p95"] = round(
+            float(np.percentile(latencies_ms, 95)), 4
+        )
+
+    model_dir = Path(models_dir) / model_id
+    save_params = {**params, "span": span}
+    artifact, digest = save_sequence_bundle(
+        model_dir,
+        model_id=model_id,
+        model=model,
+        vocab=vocab,
+        calibrator=calibrator,
+        params=save_params,
+    )
+    created = _now_iso()
+    metadata: dict[str, Any] = {
+        "id": model_id,
+        "kind": "seq",
+        "algorithm": "lstm-next-token",
+        "data_id": data_id,
+        "trained_on": data_id,
+        "synthetic": synthetic,
+        "features": ["exe_basename", "NET:port_class", "FILE:path_class"],
+        "vocab_size": len(vocab),
+        "params": {**params, "span": span, "vocab_size": len(vocab)},
+        "metrics": metrics,
+        "threshold": threshold,
+        "artifact": artifact.name,
+        "sha256": digest,
+        "date": date.today().isoformat(),
+        "created_ts": created,
+    }
+    write_metadata(model_dir, metadata)
+    register_artifact(_registry_entry(model_dir, metadata), registry_path)
+    return metadata
+
+
+def _registry_entry(model_dir: Path, metadata: dict[str, Any]) -> dict[str, Any]:
+    features = metadata["features"]
+    features_text = ",".join(features) if isinstance(features, list) else str(features)
+    return {
+        "id": metadata["id"],
+        "kind": "model",
+        "algorithm": metadata["algorithm"],
+        "features": features_text,
+        "trained_on": metadata["trained_on"],
+        "metrics": metadata["metrics"],
+        "path": str(model_dir),
+        "sha256": metadata["sha256"],
+        "date": metadata["date"],
+        "created_ts": metadata["created_ts"],
+    }
+
+
+def train_model(
+    *,
+    model: str,
+    dataset_id: str | None = None,
+    synthetic: bool = False,
+    model_id: str | None = None,
+    seed: int = 42,
+    epochs: int = 5,
+    threshold: float = DEFAULT_THRESHOLD,
+    models_dir: str | Path | None = None,
+    registry_path: str | Path | None = None,
+    datasets_dir: str | Path | None = None,
+    stop_set: tuple[str, ...] | list[str] | None = None,
+    n_benign_sessions: int = 24,
+    n_attack_sessions: int = 16,
+    db_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Train one model and return its metadata."""
+    del db_path  # kept for API symmetry; datasets are loaded from parquet
+    config = load_config()
+    resolved_models_dir = Path(models_dir if models_dir is not None else config["models_dir"])
+    resolved_registry = Path(
+        registry_path if registry_path is not None else config["registry_path"]
+    )
+    resolved_datasets_dir = Path(
+        datasets_dir if datasets_dir is not None else config["datasets_dir"]
+    )
+    resolved_stop_set = tuple(stop_set if stop_set is not None else config.get("tree_stop_set", DEFAULT_STOP_SET))
+
+    events, labels, data_id = load_training_data(
+        dataset_id=dataset_id,
+        synthetic=synthetic,
+        seed=seed,
+        datasets_dir=resolved_datasets_dir,
+        n_benign_sessions=n_benign_sessions,
+        n_attack_sessions=n_attack_sessions,
+    )
+    if not events:
+        raise ValueError("no events available for training")
+    trained_id = model_id or f"{model}-{data_id}"
+
+    if model == "iforest":
+        return train_iforest(
+            events=events,
+            labels=labels,
+            model_id=trained_id,
+            data_id=data_id,
+            synthetic=synthetic,
+            seed=seed,
+            threshold=threshold,
+            models_dir=resolved_models_dir,
+            registry_path=resolved_registry,
+            stop_set=resolved_stop_set,
+        )
+    if model == "seq":
+        return train_seq(
+            events=events,
+            labels=labels,
+            model_id=trained_id,
+            data_id=data_id,
+            synthetic=synthetic,
+            seed=seed,
+            threshold=threshold,
+            epochs=epochs,
+            models_dir=resolved_models_dir,
+            registry_path=resolved_registry,
+            stop_set=resolved_stop_set,
+        )
+    raise ValueError(f"unknown model {model!r}; choose iforest or seq")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Train an ML detection model")
+    parser.add_argument("--dataset", default=None, help="dataset id from data/datasets")
+    parser.add_argument(
+        "--synthetic", action="store_true", help="train on the built-in synthetic stream"
+    )
+    parser.add_argument("--model", choices=("iforest", "seq"), required=True)
+    parser.add_argument("--id", dest="model_id", default=None, help="model id / folder name")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    parser.add_argument("--benign-sessions", type=int, default=24)
+    parser.add_argument("--attack-sessions", type=int, default=16)
+    args = parser.parse_args(argv)
+    if not args.synthetic and not args.dataset:
+        parser.error("provide --dataset <id> or --synthetic")
+
+    metadata = train_model(
+        model=args.model,
+        dataset_id=args.dataset,
+        synthetic=args.synthetic,
+        model_id=args.model_id,
+        seed=args.seed,
+        epochs=args.epochs,
+        threshold=args.threshold,
+        n_benign_sessions=args.benign_sessions,
+        n_attack_sessions=args.attack_sessions,
+    )
+    print(
+        f"trained {metadata['id']} ({metadata['algorithm']}) on {metadata['data_id']}: "
+        f"sha256={metadata['sha256']} metrics={json.dumps(metadata['metrics'], sort_keys=True)}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

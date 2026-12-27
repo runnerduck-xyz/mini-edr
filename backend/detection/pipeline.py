@@ -17,6 +17,7 @@ from backend.correlation.tree import DEFAULT_STOP_SET, tree_root_for_process_key
 from backend.detection.base import Detector, Signal
 from backend.detection.chains import ChainDetector
 from backend.detection.ioc import IOCDetector
+from backend.detection.ml import MLDetector
 from backend.detection.rules import RuleDetector
 from backend.detection.store import insert_signals
 from backend.enrichment import processes as enrichment
@@ -24,6 +25,8 @@ from backend.storage import db
 
 # Stateful chain matchers keyed by database + config; live ingest batches share one.
 _chain_matchers: dict[tuple[str, str, tuple[str, ...]], ChainDetector] = {}
+# Stateful ML detectors (sequence windows) keyed similarly so streaming state persists.
+_ml_detectors: dict[tuple[str, str, str, float, tuple[str, ...]], MLDetector] = {}
 
 
 @lru_cache(maxsize=8)
@@ -58,9 +61,45 @@ def get_chain_detector(
     return detector
 
 
+def create_ml_detector(config: dict[str, Any] | None = None) -> MLDetector | None:
+    """Build a fresh ML detector from config (None when ML is disabled)."""
+    cfg = config if config is not None else load_config()
+    model_spec = cfg.get("ml_model") or ""
+    if not str(model_spec).strip():
+        return None
+    return MLDetector(
+        model_spec,
+        threshold=float(cfg.get("ml_threshold", 0.9)),
+        models_dir=cfg.get("models_dir", "models"),
+        stop_set=tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET)),
+    )
+
+
+def get_ml_detector(
+    config: dict[str, Any] | None, db_path: str | Path | None
+) -> MLDetector | None:
+    """One persistent ML detector per (database, model, threshold, stop set)."""
+    cfg = config if config is not None else load_config()
+    model_spec = str(cfg.get("ml_model") or "").strip()
+    if not model_spec:
+        return None
+    models_dir = str(cfg.get("models_dir", "models"))
+    threshold = float(cfg.get("ml_threshold", 0.9))
+    stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
+    resolved_db = str(db.resolve_db_path(db_path))
+    key = (resolved_db, model_spec, models_dir, threshold, stop_set)
+    detector = _ml_detectors.get(key)
+    if detector is None:
+        detector = create_ml_detector(cfg)
+        assert detector is not None
+        _ml_detectors[key] = detector
+    return detector
+
+
 def clear_detector_cache() -> None:
     _default_detectors.cache_clear()
     _chain_matchers.clear()
+    _ml_detectors.clear()
 
 
 def _enrich_events(events: list[Event], db_path: str | Path | None) -> list[Any]:
@@ -97,6 +136,7 @@ def run_detection(
     detectors: list[Detector] | None = None,
     config: dict[str, Any] | None = None,
     chain_detector: Detector | None = None,
+    ml_detector: Detector | None = None,
 ) -> dict[str, Any]:
     """Enrich + evaluate + persist signals + correlate into incidents."""
     if not events:
@@ -106,10 +146,16 @@ def run_detection(
     if detectors is None:
         active = build_detectors(cfg)
         active.append(chain_detector or get_chain_detector(cfg, db_path))
+        if ml_detector is None:
+            ml_detector = get_ml_detector(cfg, db_path)
+        if ml_detector is not None:
+            active.append(ml_detector)
     else:
         active = list(detectors)
         if chain_detector is not None:
             active.append(chain_detector)
+        if ml_detector is not None:
+            active.append(ml_detector)
 
     new_signals: list[Signal] = []
     for enriched in _enrich_events(events, db_path):
