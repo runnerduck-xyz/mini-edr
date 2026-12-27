@@ -3,12 +3,13 @@
 ## Current status
 - Last updated: 2026-12-27
 - Milestone in progress: none
-- Last completed: S6 (IOC + rules) — 171 passed, 1 skipped
-- Next: S7 (chains, correlation, incidents)
+- Last completed: S7 (chains, correlation, incidents) — 190 passed, 1 skipped
+- Next: S8 (data tooling and synthetic simulator)
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-27 | S7 chains + correlation + incidents | `backend/correlation/tree.py` (stop-set tree root); `backend/detection/chains.py` (YAML chains, ordered steps within window, stateful per host+tree root); 3 starter chains `C001` download->chmod->exec->connect, `C002` 4-recon burst 60s, `C003` shell from non-interactive parent -> persistence write; `backend/correlation/engine.py` (noisy-OR weights, 0.7/2-layer/ lone-ML rules, 5 min window, extend same incident, open/contained/closed + idle close), `store.py` (`incidents` table); pipeline computes tree roots, persists signals, correlates newly inserted signals; replay uses fresh chain matcher; `GET /incidents`, `GET /incidents/{id}` with lineage; tests `test_chains.py`, `test_correlation.py`, `test_chain_pipeline.py`; GUIDE/SPEC updated | 190 passed, 1 skipped |
 | 2026-12-27 | S6 IOC + rules | `backend/detection/base.py` (Signal + `make_signal` deterministic uuid5, `Detector.evaluate`, `signal_process_key`); `ioc.py` (IP/domain/sha256 lists in `rules/ioc/`, score 0.95); `rules.py` (YAML validation, glob/list/not predicates, 10 supported fields) + `rules_lint.py`; `store.py` (`signals` table, idempotent insert, query filters); `pipeline.py` (enrich + detectors + persist signals); `replay.py` CLI; ingest runs pipeline via FastAPI BackgroundTasks on newly inserted events only; `GET /signals`; 25 starter rules + positive/negative fixtures; tests `test_ioc.py`, `test_rules.py`, `test_detection_pipeline.py`; GUIDE/SPEC updated | 171 passed, 1 skipped |
 | 2026-12-27 | S5 file telemetry | Config `file_watch` defaults + `scripts/audit/generate_file_rules.py` (glob expansion to existing paths, writes `98-edr-files.rules` with `-w PATH -p wa -k edr_file`); install/remove scripts copy/remove both 99 + 98 rules with same root/immutable safety; audit parser `classify_file_group`/`build_file_events` (CREATE/DELETE/NORMAL, rename via DELETE+CREATE, skip PARENT/failed), sensor emits file_change from edr_file groups and keeps exec path; fixtures `file_*.log`; tests `test_file_telemetry.py`; GUIDE/SPEC updated; `notebooks/M5_file_telemetry.ipynb` | 125 passed, 1 skipped |
 | 2026-12-27 | S4/M4 enrichment + inventory + schema 1.2 | Schema 1.2 (`process.preexisting`, `process.exe_sha256`); `agent/hashing.py` cached sha256 (skip >100MB/unreadable); ProcessSensor + AuditdProcessSensor hash exes; `build_startup_inventory` and `AuditdProcessSensor(emit_inventory=True)` (used by run_sensors in auditd mode) emit preexisting snapshot skipping kernel threads; backend `processes` table upserted on ingest (only newly inserted events) + `backend/enrichment/processes.py` query-time parent resolution (0.5s tolerance, psutil ppid==1 unknown, cycle guard, depth 12), `resolve_process`, `enrich_event`/`EnrichedEvent`, lineage, tree; `backend/enrichment/rebuild.py`; API `/processes`, `/processes/{key}`, `/lineage`, `/tree`, `/events?enriched=true`; tests `test_enrichment.py`, `test_hashing.py`, `test_agent_inventory.py`; `docs/GUIDE.md` created; `notebooks/M4_enrichment.ipynb` | 118 passed, 1 skipped |
@@ -57,6 +58,11 @@
 | 2026-12-27 | Added optional `Signal.rule_id` (and `SIGNAL` store column) | Allowlist rule ids (S10) and rule traceability need the rule id; kept optional so the base contract stays compatible |
 | 2026-12-27 | Detection runs in FastAPI BackgroundTasks only for newly inserted events (duplicates skipped) | Response latency stays low; retries cannot re-fire signals |
 | 2026-12-27 | Rule fixtures: `tests/fixtures/rules/<id>.yml` with `positive`/`negative` lists of event specs | One test parametrized over every rule proves each rule fires on its positive and not its negative |
+
+| 2026-12-27 | Tree root = topmost process below the configurable stop-set; chains/correlation state keyed by (host, tree_root) | Keeps unrelated SSH/login shells apart while linking parent/child attack steps |
+| 2026-12-27 | Live ingest reuses a persistent chain matcher per database; replay builds a fresh one over stored events | Cross-batch chains work during live ingest; replay is deterministic and idempotent |
+| 2026-12-27 | Incidents are stored with full signal snapshots + `tree_root`; detail endpoint computes `lineage` | Dashboard needs the timeline/signals without extra joins; lineage stays query-time accurate |
+| 2026-12-27 | Idle close is evaluated when correlating new signals (reference = signal ts) and via `close_idle_incidents` | Deterministic in tests/replay, no background cron needed |
 
 ## Data registry
 | ID | Description | Host / env | Collected on | Duration | Events | Path | sha256 |

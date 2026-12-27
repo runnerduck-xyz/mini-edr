@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from agent.config import load_config
+from backend.detection.chains import ChainDetector
 from backend.detection.pipeline import run_detection
 from backend.storage import db
 
@@ -22,7 +24,12 @@ def replay(
     db_path: str | Path | None = None,
 ) -> dict[str, int]:
     events = db.query_event_models(host=host, since=since, until=until, db_path=db_path)
-    result = run_detection(events, db_path=db_path)
+    cfg = load_config()
+    # A fresh chain matcher sees the whole window from scratch on replay.
+    chain_detector = ChainDetector.from_dir(
+        cfg["chains_dir"], cfg.get("tree_stop_set", ())
+    )
+    result = run_detection(events, db_path=db_path, config=cfg, chain_detector=chain_detector)
     return {
         "events": int(result["events"]),
         "signals": int(result["signals"]),

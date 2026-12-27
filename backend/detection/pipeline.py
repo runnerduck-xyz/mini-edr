@@ -1,4 +1,4 @@
-"""Detection pipeline: enrich events, run every detector, store signals.
+"""Detection pipeline: enrich events, run every detector, store signals, correlate.
 
 The same function runs at ingest (via FastAPI BackgroundTasks) and offline via
 `python -m backend.detection.replay`, so live and replayed results agree.
@@ -12,12 +12,18 @@ from typing import Any
 
 from agent.config import load_config
 from agent.schema import Event
+from backend.correlation import engine as correlation
+from backend.correlation.tree import DEFAULT_STOP_SET, tree_root_for_process_key
 from backend.detection.base import Detector, Signal
+from backend.detection.chains import ChainDetector
 from backend.detection.ioc import IOCDetector
 from backend.detection.rules import RuleDetector
 from backend.detection.store import insert_signals
 from backend.enrichment import processes as enrichment
 from backend.storage import db
+
+# Stateful chain matchers keyed by database + config; live ingest batches share one.
+_chain_matchers: dict[tuple[str, str, tuple[str, ...]], ChainDetector] = {}
 
 
 @lru_cache(maxsize=8)
@@ -29,15 +35,32 @@ def _default_detectors(rules_dir: str, iocs_dir: str) -> tuple[Detector, ...]:
 
 
 def build_detectors(config: dict[str, Any] | None = None) -> list[Detector]:
-    """Create the configured detection layers (IOC, rules, and later chains/ML)."""
+    """Create the stateless configured detection layers (IOC, rules)."""
     cfg = config if config is not None else load_config()
     rules_dir = str(Path(cfg["rules_dir"]))
     iocs_dir = str(Path(cfg["iocs_dir"]))
     return list(_default_detectors(rules_dir, iocs_dir))
 
 
+def get_chain_detector(
+    config: dict[str, Any] | None, db_path: str | Path | None
+) -> ChainDetector:
+    """One persistent chain matcher per (database, chains dir, stop set)."""
+    cfg = config if config is not None else load_config()
+    chains_dir = str(Path(cfg["chains_dir"]))
+    stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
+    resolved_db = str(db.resolve_db_path(db_path))
+    key = (resolved_db, chains_dir, stop_set)
+    detector = _chain_matchers.get(key)
+    if detector is None:
+        detector = ChainDetector.from_dir(chains_dir, stop_set)
+        _chain_matchers[key] = detector
+    return detector
+
+
 def clear_detector_cache() -> None:
     _default_detectors.cache_clear()
+    _chain_matchers.clear()
 
 
 def _enrich_events(events: list[Event], db_path: str | Path | None) -> list[Any]:
@@ -52,21 +75,49 @@ def _enrich_events(events: list[Event], db_path: str | Path | None) -> list[Any]
     return enriched
 
 
+def _tree_roots(
+    signals: list[Signal],
+    stop_set: tuple[str, ...] | list[str],
+    db_path: str | Path | None,
+) -> dict[str, str]:
+    cache: dict[str, str] = {}
+    roots: dict[str, str] = {}
+    for signal in signals:
+        key = signal.process_key
+        if key not in cache:
+            cache[key] = tree_root_for_process_key(key, stop_set, db_path=db_path)
+        roots[signal.signal_id] = cache[key]
+    return roots
+
+
 def run_detection(
     events: list[Event],
     *,
     db_path: str | Path | None = None,
     detectors: list[Detector] | None = None,
     config: dict[str, Any] | None = None,
+    chain_detector: Detector | None = None,
 ) -> dict[str, Any]:
-    """Enrich + evaluate + persist signals (+ correlation/policy in later stages)."""
+    """Enrich + evaluate + persist signals + correlate into incidents."""
     if not events:
         return {"events": 0, "signals": 0, "incidents": 0}
 
-    active = detectors if detectors is not None else build_detectors(config)
+    cfg = config if config is not None else load_config()
+    if detectors is None:
+        active = build_detectors(cfg)
+        active.append(chain_detector or get_chain_detector(cfg, db_path))
+    else:
+        active = list(detectors)
+        if chain_detector is not None:
+            active.append(chain_detector)
+
     new_signals: list[Signal] = []
     for enriched in _enrich_events(events, db_path):
         for detector in active:
             new_signals.extend(detector.evaluate(enriched))
-    inserted = insert_signals(new_signals, db_path=db_path)
-    return {"events": len(events), "signals": len(inserted), "incidents": 0}
+
+    stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
+    roots = _tree_roots(new_signals, stop_set, db_path)
+    inserted = insert_signals(new_signals, tree_roots=roots, db_path=db_path)
+    incident_ids = correlation.correlate_signals(inserted, roots, db_path=db_path)
+    return {"events": len(events), "signals": len(inserted), "incidents": len(incident_ids)}

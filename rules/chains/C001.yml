@@ -1,0 +1,15 @@
+id: C001
+title: Download, make executable, run, connect out
+technique: T1105
+score: 0.95
+window_seconds: 300
+steps:
+  - type: process_exec
+    exe: ["*/curl", "*/wget"]
+  - type: process_exec
+    exe: ["*/chmod"]
+    cmdline_regex: ["chmod\\s+[^ ]*\\+x"]
+  - type: process_exec
+    exe: ["/tmp/*", "/dev/shm/*", "/var/tmp/*"]
+  - type: net_connect
+    dst_ip_public: true

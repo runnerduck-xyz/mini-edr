@@ -46,7 +46,7 @@ def test_run_detection_persists_signals_idempotently(tmp_path: Path) -> None:
 
     result = run_detection([event], db_path=db_file, detectors=[detector])
 
-    assert result == {"events": 1, "signals": 1, "incidents": 0}
+    assert result == {"events": 1, "signals": 1, "incidents": 1}
     stored = query_signals(db_path=db_file)
     assert len(stored) == 1
     assert stored[0]["rule_id"] == "R001"
@@ -56,6 +56,7 @@ def test_run_detection_persists_signals_idempotently(tmp_path: Path) -> None:
     # Replaying the same event must not duplicate the signal.
     again = run_detection([event], db_path=db_file, detectors=[detector])
     assert again["signals"] == 0
+    assert again["incidents"] == 0
     assert len(query_signals(db_path=db_file)) == 1
 
 
@@ -122,7 +123,7 @@ def test_replay_creates_signals_for_stored_events(db_path: Path) -> None:
 
     result = replay(host="host-a", db_path=db_path)
 
-    assert result == {"events": 1, "signals": 1, "incidents": 0}
+    assert result == {"events": 1, "signals": 1, "incidents": 1}
     assert query_signals(db_path=db_path)[0]["rule_id"] == "R001"
     assert replay(host="host-a", db_path=db_path)["signals"] == 0
 

@@ -135,8 +135,9 @@ def _migrate_columns(conn: sqlite3.Connection) -> None:
 
 def init_db(db_path: Path | str | None = None) -> None:
     """Create the table, indexes and WAL mode. Idempotent: safe to call at startup."""
-    # Imported lazily: detection.store imports db.connect_db, so a top-level import
-    # would be circular.
+    # Imported lazily: detection/correlation stores import db.connect_db, so a
+    # top-level import would be circular.
+    from backend.correlation.store import init_incidents_table
     from backend.detection.store import init_signals_table
 
     with _connect(db_path) as conn:
@@ -144,6 +145,7 @@ def init_db(db_path: Path | str | None = None) -> None:
         _migrate_columns(conn)
         conn.execute(PROCESSES_SCHEMA)
         init_signals_table(conn)
+        init_incidents_table(conn)
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_processes_host_pid ON processes(host, pid, start_time)"
         )

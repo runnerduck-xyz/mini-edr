@@ -112,3 +112,37 @@ pytest -q tests/test_ioc.py tests/test_rules.py tests/test_detection_pipeline.py
 `rule_id`, `host`, `ts`, `process_key`, `score`, `technique_id`, `reason`, and
 `evidence_event_ids` (which events fired it). A signal's `signal_id` is deterministic,
 so replaying the same events never creates duplicates.
+
+## S7: Behavior chains (L3), correlation, incidents
+
+**What it does.** A single rule can be noisy; real attacks are sequences. A **chain**
+in `rules/chains/*.yml` lists ordered steps using the same predicate format as rules,
+plus `window_seconds`. All steps must match in order, within the window, and inside the
+same **process tree**. A tree is everything sharing an ancestor below the configurable
+`tree_stop_set` (`systemd`, `sshd`, logins, multiplexers...): two unrelated SSH sessions
+are two trees, while `bash -> curl` and `bash -> chmod` are one tree. Three starter
+chains are provided: download -> chmod +x -> exec -> external connect (`C001`), four
+recon commands in 60 s (`C002`), and a persistence write after a shell from a
+non-interactive parent (`C003`).
+
+**Correlation** takes every signal and groups them per `(host, tree root)` in a 5-minute
+sliding window. Risk is a noisy-OR of each signal's `score * layer_weight` (IOC 1.0,
+chain 1.0, rule 0.9, ML 0.6), capped at 1.0. An incident opens when risk >= 0.7 or at
+least two distinct layers fire; a lone ML layer with scores below 0.9 is suppressed.
+New signals extend the same incident instead of creating another. Incidents are
+`open`, become `contained` when response acts, and `closed` after 10 idle minutes.
+
+**How to run / test.**
+
+```bash
+python -m backend.detection.replay --since 2026-12-14T00:00:00Z
+pytest -q tests/test_chains.py tests/test_correlation.py tests/test_chain_pipeline.py
+```
+
+API endpoints (all need `X-API-Key`):
+`GET /incidents` (`host`, `state`, `limit`) and `GET /incidents/{id}`.
+
+**How to read the output.** An incident shows `host`, `first_ts`, `last_ts`,
+`process_keys`, the full list of `signals`, `risk_score`, `techniques`, `state`, and a
+`summary` sentence. The detail endpoint adds `lineage` (e.g.
+`sshd(812) > bash(500) > curl(501)`) and the `tree_root` used for grouping.

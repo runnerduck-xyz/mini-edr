@@ -1,0 +1,12 @@
+id: C003
+title: Persistence write after shell from a non-interactive parent
+technique: T1053.003
+score: 0.90
+window_seconds: 300
+steps:
+  - type: process_exec
+    exe: ["*/sh", "*/bash", "*/dash", "*/zsh"]
+    parent_exe: ["*/sshd", "*/cron", "*/crond", "*/systemd", "*/apache2", "*/nginx", "*/php-fpm*"]
+  - type: file_change
+    path: ["/etc/cron*", "/var/spool/cron/*", "*/.ssh/authorized_keys", "/etc/systemd/system/*.service"]
+    op: ["create", "modify", "rename"]

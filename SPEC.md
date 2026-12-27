@@ -108,3 +108,20 @@ uses `resolve_process(host, pid, ts)` during enrichment.
   events; `python -m backend.detection.replay` runs it offline over stored events.
 - `GET /signals` lists stored signals (filters: layer, rule_id, host, process_key,
   incident_id, since, until, limit).
+
+## 14. Chains and correlation (S7)
+- Chains: YAML in `rules/chains/*.yml` with `id`, `title`, `technique`, `score`,
+  `window_seconds`, `steps` (ordered predicates in the same rule format). Steps must
+  match in order within the window and in the same process tree.
+- Same tree: processes sharing an ancestor below the configurable `tree_stop_set`
+  (default systemd, init, sshd, login, gdm*, lightdm, sddm, tmux, screen). The tree
+  root is the topmost process below the stop-set; state is kept per (host, tree root).
+- Correlation groups signals by (host, tree root) in a 5-minute sliding window.
+  `risk = noisy_OR(score * layer_weight)` with weights ioc 1.0, chain 1.0, rule 0.9,
+  ml 0.6, capped at 1.0. An incident is raised when risk >= 0.7 OR at least 2
+  distinct layers fired; a lone ML layer with all scores < 0.9 never raises one.
+  The same incident is extended as signals arrive (never duplicated). States: open,
+  contained, closed after 10 idle minutes.
+- `incidents` table; `GET /incidents` (filters host, state, limit) and
+  `GET /incidents/{id}` (adds `signals`, `techniques`, `lineage`, `tree_root`,
+  `summary`).

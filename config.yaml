@@ -51,3 +51,8 @@ file_watch:
 # S6: detection rule files and IOC lists (paths relative to this file).
 rules_dir: "rules/rules"
 iocs_dir: "rules/ioc"
+
+# S7: behavior chains directory and process names where a "process tree" stops
+# (a tree root is the highest process below one of these stop-set ancestors).
+chains_dir: "rules/chains"
+tree_stop_set: ["systemd", "init", "sshd", "login", "gdm*", "lightdm", "sddm", "tmux", "screen"]

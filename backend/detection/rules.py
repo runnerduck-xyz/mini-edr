@@ -55,7 +55,7 @@ class Rule:
         }
 
 
-def _validate_predicate_map(raw: Any, where: str, errors: list[str]) -> dict[str, Any]:
+def validate_predicate_map(raw: Any, where: str, errors: list[str]) -> dict[str, Any]:
     if not isinstance(raw, dict) or not raw:
         errors.append(f"{where} must be a non-empty mapping")
         return {}
@@ -144,10 +144,10 @@ def parse_rule(data: Any, source: str = "<rule>") -> Rule:
     else:
         score = float(raw_score)
 
-    match = _validate_predicate_map(data.get("match"), f"{source}.match", errors)
+    match = validate_predicate_map(data.get("match"), f"{source}.match", errors)
     not_match: dict[str, Any] = {}
     if "not" in data:
-        not_match = _validate_predicate_map(data.get("not"), f"{source}.not", errors)
+        not_match = validate_predicate_map(data.get("not"), f"{source}.not", errors)
 
     if errors:
         raise RuleError("; ".join(errors))
@@ -202,7 +202,7 @@ def _is_public_ip(value: str) -> bool:
     )
 
 
-def _event_fields(enriched: EnrichedEvent) -> dict[str, Any]:
+def event_fields(enriched: EnrichedEvent) -> dict[str, Any]:
     event = enriched.event
     proc = enriched.process or {}
     proc_event = event.process
@@ -285,7 +285,7 @@ def predicate_matches(predicate: dict[str, Any], fields: dict[str, Any]) -> bool
 
 
 def rule_matches(rule: Rule, enriched: EnrichedEvent) -> bool:
-    fields = _event_fields(enriched)
+    fields = event_fields(enriched)
     if not predicate_matches(rule.match, fields):
         return False
     if rule.not_match and predicate_matches(rule.not_match, fields):

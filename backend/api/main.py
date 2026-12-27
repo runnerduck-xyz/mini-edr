@@ -10,6 +10,7 @@ import os
 
 from fastapi import FastAPI
 
+from backend.api.incidents import router as incidents_router
 from backend.api.ingest import router as ingest_router
 from backend.api.processes import router as processes_router
 from backend.api.signals import router as signals_router
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
     app.include_router(ingest_router)
     app.include_router(processes_router)
     app.include_router(signals_router)
+    app.include_router(incidents_router)
     return app
 
 

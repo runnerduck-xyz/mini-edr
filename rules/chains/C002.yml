@@ -1,0 +1,14 @@
+id: C002
+title: Recon burst (four discovery commands in 60 seconds)
+technique: T1087
+score: 0.75
+window_seconds: 60
+steps:
+  - type: process_exec
+    exe: ["*/whoami", "*/id", "*/uname", "*/hostname", "*/ifconfig", "*/ip", "*/netstat", "*/ss", "*/w", "*/who", "*/crontab"]
+  - type: process_exec
+    exe: ["*/whoami", "*/id", "*/uname", "*/hostname", "*/ifconfig", "*/ip", "*/netstat", "*/ss", "*/w", "*/who", "*/crontab"]
+  - type: process_exec
+    exe: ["*/whoami", "*/id", "*/uname", "*/hostname", "*/ifconfig", "*/ip", "*/netstat", "*/ss", "*/w", "*/who", "*/crontab"]
+  - type: process_exec
+    exe: ["*/whoami", "*/id", "*/uname", "*/hostname", "*/ifconfig", "*/ip", "*/netstat", "*/ss", "*/w", "*/who", "*/crontab"]
