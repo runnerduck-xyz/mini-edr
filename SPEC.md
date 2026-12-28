@@ -195,9 +195,12 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 - Endpoints (API-key protected): `GET /responses` (filters host, incident_id, status,
   action, limit), `GET /responses/pending`, `GET /responses/{id}`,
   `POST /responses/{id}/approve` (pending -> queued), `POST /responses/{id}/result`
-  (agent result; status inferred when omitted; successful/dry-run result moves the
-  incident to `contained`), and `GET /commands?host=` (atomically hands queued
+  (agent result; status inferred when omitted; only a `completed` real result moves
+  the incident to `contained`; `dry_run` is recorded as a simulation and leaves the
+  incident state unchanged), and `GET /commands?host=` (atomically hands queued
   actions to that host's agent and marks them `dispatched`).
+- `GET /incidents/{id}` includes `would_have_contained` (count of dry-run response
+  actions for the incident) and `simulated_actions` (action/target/detail list).
 - Agent (`agent/responder.py`) polls `GET /commands?host=` and posts results to
   `POST /responses/{id}/result`. Default is DRY-RUN; real actions require `--enforce`.
   Guards: kill verifies `/proc/<pid>/stat` start time matches the process_key start
@@ -220,7 +223,7 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 - Streamlit app at `dashboard/app.py` (`streamlit run dashboard/app.py`) with pages:
   Overview (events/min, hosts, last heartbeat, open incidents), Incidents (table +
   detail timeline, signals, process-tree graph, ATT&CK techniques, response actions,
-  Approve button), Process explorer (search + lineage + tree), Detection coverage
+  Would-have-contained dry-run count, Approve button), Process explorer (search + lineage + tree), Detection coverage
   (ATT&CK technique x layer heatmap from stored signals), ML view (ML score histogram
   vs threshold), System health (backend health, heartbeat last_seen/age, spool size,
   sensor stats).

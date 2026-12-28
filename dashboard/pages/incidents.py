@@ -69,6 +69,10 @@ def signal_timeline_figure(signals: list[dict[str, Any]]) -> go.Figure:
     return fig
 
 
+def would_have_contained(detail: dict[str, Any]) -> int:
+    return int(detail.get("would_have_contained") or 0)
+
+
 def response_rows(responses: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {
@@ -104,10 +108,17 @@ def render(client: APIClient) -> None:
     selected_label = st.selectbox("Incident detail", list(labels))
     detail = client.incident(labels[selected_label])
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
     col1.metric("Host", detail.get("host", "?"))
     col2.metric("Risk", f"{float(detail.get('risk_score', 0.0)):.2f}")
     col3.metric("State", detail.get("state", "?"))
+    simulated = would_have_contained(detail)
+    col4.metric("Would have contained", simulated)
+    if simulated:
+        st.caption(
+            f"Dry-run simulated {simulated} containment action(s); "
+            "incident state is unchanged."
+        )
     st.write(detail.get("summary", ""))
     if detail.get("lineage"):
         st.code(detail["lineage"], language="text")

@@ -280,7 +280,42 @@ def test_approval_and_command_polling_http_flow(db_path: Path) -> None:
     listed = client.get("/responses", params={"status": "dry_run"}, headers=HEADERS).json()
     assert listed["count"] == 1
     incident = client.get("/incidents/inc-1", headers=HEADERS).json()
-    assert incident["state"] == "contained"
+    # Dry-run is a simulation: record it and show what would have happened,
+    # but never transition the incident to contained.
+    assert incident["state"] == "open"
+    assert incident["would_have_contained"] == 1
+    assert incident["simulated_actions"][0]["action"] in {"kill_process", "quarantine_file"}
+
+
+def test_dry_run_does_not_contain_but_completed_does(db_path: Path) -> None:
+    insert_process(db_path)
+    insert_incident(db_path, make_incident([signal(layer="chain")], risk=0.9))
+    cfg = {"response_mode": "auto", "allowlist_file": str(db_path.parent / "none.yml")}
+    engine.apply_policy_for_incidents(["inc-1"], db_path=db_path, config=cfg)
+    responses = response_store.list_responses(incident_id="inc-1", db_path=db_path)
+    assert len(responses) == 2
+
+    first, second = responses
+    dry = client.post(
+        f"/responses/{first['response_id']}/result",
+        json={"status": "dry_run", "result": {"success": True, "dry_run": True, "action": first["action"]}},
+        headers=HEADERS,
+    )
+    assert dry.status_code == 200 and dry.json()["status"] == "dry_run"
+    detail = client.get("/incidents/inc-1", headers=HEADERS).json()
+    assert detail["state"] == "open"
+    assert detail["would_have_contained"] == 1
+    assert detail["simulated_actions"][0]["response_id"] == first["response_id"]
+
+    done = client.post(
+        f"/responses/{second['response_id']}/result",
+        json={"status": "completed", "result": {"success": True, "dry_run": False, "action": second["action"]}},
+        headers=HEADERS,
+    )
+    assert done.status_code == 200 and done.json()["status"] == "completed"
+    detail = client.get("/incidents/inc-1", headers=HEADERS).json()
+    assert detail["state"] == "contained"
+    assert detail["would_have_contained"] == 1
 
 
 def test_http_result_infers_status_and_rejects_bad_status(db_path: Path) -> None:

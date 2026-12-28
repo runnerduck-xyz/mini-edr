@@ -326,8 +326,30 @@ def get_incident(incident_id: str, *, db_path: str | Path | None = None) -> dict
 
     with db.connect_db(db_path) as conn:
         incident = get_incident_row(conn, incident_id)
-    if incident is None:
-        return None
+        if incident is None:
+            return None
+        # Dry-run responses are simulations; surface how many actions would have
+        # contained the incident without changing its state.
+        from backend.policy import store as response_store
+
+        response_store.init_responses_table(conn)
+        response_rows = conn.execute(
+            f"SELECT {', '.join(response_store.RESPONSE_COLUMNS)} FROM responses "
+            "WHERE incident_id = ? AND status = 'dry_run' "
+            "ORDER BY created_ts ASC, response_id ASC",
+            (incident_id,),
+        ).fetchall()
+        simulated = [response_store.row_to_response(row) for row in response_rows]
+    incident["would_have_contained"] = len(simulated)
+    incident["simulated_actions"] = [
+        {
+            "response_id": row["response_id"],
+            "action": row["action"],
+            "target": row["target"],
+            "detail": row.get("detail"),
+        }
+        for row in simulated
+    ]
     lineage = ""
     # Use the latest signal's process (fallback: first resolvable process key).
     ordered = sorted(incident["signals"], key=lambda s: (s["ts"], s["signal_id"]), reverse=True)

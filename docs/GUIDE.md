@@ -133,7 +133,10 @@ least two distinct layers fire. A lone ML layer never raises an incident by defa
 supports incidents when rules/chains/IOC fire too. Setting
 `ml_can_raise_incident_alone: true` restores the lone-ML >= 0.9 exception.
 New signals extend the same incident instead of creating another. Incidents are
-`open`, become `contained` when response acts, and `closed` after 10 idle minutes.
+`open`, become `contained` only when a real response action completes (dry-run
+results are recorded as `dry_run` simulations and leave the incident open; incident
+detail reports `would_have_contained` plus `simulated_actions`), and `closed` after
+10 idle minutes.
 
 **How to run / test.**
 
@@ -320,10 +323,13 @@ response log updates, heartbeat storage and the safety guards.
 
 **How to read the output.** `GET /responses` lists action status
 (`suppressed|pending_approval|queued|dispatched|dry_run|completed|failed`), reason and
-result. `GET /responses/pending` is the approval queue. Dry-run isolate output contains
-the exact `nft -f -` heredoc and `nft delete table inet edr_isolate` commands.
-`GET /heartbeats` shows each host's `last_seen`, `event_rate`, `spool_size` and
-`sensor_stats`.
+result. A `dry_run` result records the simulated action but does not change the
+incident state; `GET /incidents/{id}` reports `would_have_contained` (count of
+dry-run actions) and `simulated_actions`. Only a `completed` (real `--enforce`)
+result marks the incident `contained`. `GET /responses/pending` is the approval
+queue. Dry-run isolate output contains the exact `nft -f -` heredoc and
+`nft delete table inet edr_isolate` commands. `GET /heartbeats` shows each host's
+`last_seen`, `event_rate`, `spool_size` and `sensor_stats`.
 
 ## S11: Dashboard (Streamlit)
 

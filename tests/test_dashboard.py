@@ -161,6 +161,8 @@ def test_incident_and_tree_helpers() -> None:
         [{"response_id": "r1", "action": "kill_process", "target": "t", "status": "pending_approval"}]
     )
     assert responses[0]["response_id"] == "r1" and responses[0]["status"] == "pending_approval"
+    assert incidents.would_have_contained({"would_have_contained": 2}) == 2
+    assert incidents.would_have_contained({}) == 0
 
     tree = {
         "process": {"process_key": "h:1:1", "pid": 1, "exe": "/sbin/init"},

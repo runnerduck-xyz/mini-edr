@@ -445,7 +445,9 @@ def test_run_once_executes_dry_run_and_posts_result(tmp_path: Path) -> None:
     )
     assert len(outcomes) == 1
     assert outcomes[0]["status"] == "dry_run"
+    assert outcomes[0]["status"] != "completed"
     assert outcomes[0]["outcome"]["success"] is True
+    assert outcomes[0]["outcome"]["dry_run"] is True
     post_path, post_payload = endpoints[1][1], endpoints[1][2]
     assert post_path == "/responses/r1/result"
     assert post_payload["status"] == "dry_run"

@@ -82,6 +82,8 @@ def result(response_id: str, payload: ResultPayload) -> dict[str, Any]:
     if error is not None:
         raise HTTPException(status_code=400, detail=error)
     assert response is not None
-    if response["status"] in ("completed", "dry_run") and response.get("incident_id"):
+    # Dry-run only simulates an action: record it, but do not pretend the incident
+    # was contained. Only a real completed action transitions the state.
+    if response["status"] == "completed" and response.get("incident_id"):
         correlation_engine.mark_contained(str(response["incident_id"]))
     return response
