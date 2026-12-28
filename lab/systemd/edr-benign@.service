@@ -1,0 +1,20 @@
+[Unit]
+Description=mini-edr benign activity generator (profile %i)
+After=network-online.target auditd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mini-edr
+# The wrapper maps profile %i -> user (office-user/developer -> edruser,
+# admin -> opsuser) and runs:
+#   /opt/mini-edr/venv/bin/python /opt/mini-edr/scripts/benign_activity.py \
+#     --profile %i --stop-file /opt/mini-edr/data/benign-%i.stop \
+#     --log-file /opt/mini-edr/data/benign_runs.jsonl
+# No EnvironmentFile: the benign generator never needs the API key.
+ExecStart=/opt/mini-edr/lab/benign_run_as.sh %i
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

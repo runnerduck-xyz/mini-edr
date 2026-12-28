@@ -1,0 +1,19 @@
+[Unit]
+Description=mini-edr agent (auditd process source, sends events + heartbeats)
+After=network-online.target auditd.service
+Wants=network-online.target auditd.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/mini-edr
+EnvironmentFile=/etc/mini-edr/agent.env
+# --process-source auditd closes the polling blind spot; root is required to read
+# /var/log/audit/audit.log. --duration 0 runs until stopped; Restart=always keeps
+# collection alive across crashes.
+ExecStart=/opt/mini-edr/venv/bin/python -m agent.run_sensors --config /opt/mini-edr/config.yaml --process-source auditd --send --heartbeat --duration 0
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

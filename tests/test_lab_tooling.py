@@ -90,6 +90,100 @@ def test_provision_victim_script_syntax_help_and_contract() -> None:
     assert "install_rules.sh" in text
 
 
+def test_systemd_units_and_benign_scripts_contract() -> None:
+    for name in ("edr-agent.service", "edr-responder.service", "edr-benign@.service"):
+        assert (LAB / "systemd" / name).exists(), name
+    _bash_syntax(LAB / "benign_run_as.sh")
+    _bash_syntax(LAB / "benign_ctl.sh")
+
+    agent = (LAB / "systemd" / "edr-agent.service").read_text(encoding="utf-8")
+    assert "User=root" in agent
+    assert "EnvironmentFile=/etc/mini-edr/agent.env" in agent
+    assert "--process-source auditd" in agent
+    assert "--send --heartbeat" in agent
+    assert "Restart=always" in agent
+
+    responder = (LAB / "systemd" / "edr-responder.service").read_text(encoding="utf-8")
+    assert "EnvironmentFile=/etc/mini-edr/agent.env" in responder
+    assert "--loop" in responder
+    exec_lines = [line for line in responder.splitlines() if line.startswith("ExecStart=")]
+    assert exec_lines and "--enforce" not in exec_lines[0]
+    assert "DRY-RUN" in responder and "disabled by default" in responder
+
+    benign = (LAB / "systemd" / "edr-benign@.service").read_text(encoding="utf-8")
+    assert "ExecStart=/opt/mini-edr/lab/benign_run_as.sh %i" in benign
+    assert "Restart=on-failure" in benign
+    assert not any(  # benign generator never gets the API key
+        line.startswith("EnvironmentFile") for line in benign.splitlines()
+    )
+
+    wrapper = (LAB / "benign_run_as.sh").read_text(encoding="utf-8")
+    assert "office-user|developer) TARGET_USER=\"edruser\"" in wrapper
+    assert "admin) TARGET_USER=\"opsuser\"" in wrapper
+    assert "--stop-file" in wrapper and "--profile" in wrapper
+    assert "scripts/benign_activity.py" in wrapper
+
+
+def test_benign_ctl_start_stop_status_with_fake_systemctl(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    log = tmp_path / "systemctl.log"
+    fake = fake_bin / "systemctl"
+    fake.write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  is-active) [ "${2:-}" = "--quiet" ] && exit 0; echo active; exit 0;;\n'
+        '  is-enabled) echo disabled; exit 1;;\n'
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    env = {
+        **os.environ,
+        "SYSTEMCTL": str(fake),
+        "EDR_DATA_DIR": str(data_dir),
+        "BENIGN_STOP_WAIT_SECONDS": "0",
+    }
+    script = LAB / "benign_ctl.sh"
+    for profile in ("office-user", "developer", "admin"):
+        (data_dir / f"benign-{profile}.stop").write_text("", encoding="utf-8")
+
+    start = subprocess.run(
+        ["bash", str(script), "start"], env=env, capture_output=True, text=True, check=False
+    )
+    assert start.returncode == 0, start.stderr
+    assert "starting benign profiles" in start.stdout
+    for profile in ("office-user", "developer", "admin"):
+        assert not (data_dir / f"benign-{profile}.stop").exists()
+    calls = log.read_text().splitlines()
+    for profile in ("office-user", "developer", "admin"):
+        assert f"start edr-benign@{profile}.service" in calls
+
+    log.write_text("", encoding="utf-8")
+    stop = subprocess.run(
+        ["bash", str(script), "stop"], env=env, capture_output=True, text=True, check=False
+    )
+    assert stop.returncode == 0, stop.stderr
+    for profile in ("office-user", "developer", "admin"):
+        assert (data_dir / f"benign-{profile}.stop").exists()
+        assert f"stop edr-benign@{profile}.service" in log.read_text().splitlines()
+
+    status = subprocess.run(
+        ["bash", str(script), "status"], env=env, capture_output=True, text=True, check=False
+    )
+    assert status.returncode == 0, status.stderr
+    assert "office-user: active=active" in status.stdout
+    assert "stop_file=present" in status.stdout
+    bad = subprocess.run(
+        ["bash", str(script), "bogus"], env=env, capture_output=True, text=True, check=False
+    )
+    assert bad.returncode == 2
+
+
 def test_build_bundle_contains_agent_inputs_and_checksums() -> None:
     script = LAB / "build_bundle.sh"
     _bash_syntax(script)
@@ -120,6 +214,11 @@ def test_build_bundle_contains_agent_inputs_and_checksums() -> None:
         "scripts/audit/install_rules.sh",
         "scripts/audit/generate_file_rules.py",
         "lab/config.victim.yaml",
+        "lab/systemd/edr-agent.service",
+        "lab/systemd/edr-responder.service",
+        "lab/systemd/edr-benign@.service",
+        "lab/benign_ctl.sh",
+        "lab/benign_run_as.sh",
         "SHA256SUMS",
     }
     missing = expected - names

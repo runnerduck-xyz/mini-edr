@@ -523,6 +523,35 @@ sudo --preserve-env=EDR_API_KEY,EDR_BACKEND_URL \
 enabled=disabled` (safety default), audit rules loaded count, `agent venv: imports OK`
 and the `agent.env` permissions `600 root:root` (the API key is never printed).
 
+### L1.4 systemd units and benign profile control
+
+`lab/systemd/edr-agent.service` runs as root from `/opt/mini-edr` with
+`EnvironmentFile=/etc/mini-edr/agent.env`, the auditd process source,
+`--send --heartbeat --duration 0`, and `Restart=always`.
+`lab/systemd/edr-responder.service` runs `agent.responder --loop` **without**
+`--enforce` (DRY-RUN default) and is installed disabled by default; enable it
+manually only when you want response polls. `lab/systemd/edr-benign@.service` is a
+template: `edr-benign@<profile>.service` invokes `lab/benign_run_as.sh %i`, which
+runs `scripts/benign_activity.py` as `edruser` for `office-user`/`developer` and as
+`opsuser` for `admin`, with a per-profile stop file
+`/opt/mini-edr/data/benign-<profile>.stop` and `Restart=on-failure`. It does not get
+the API key.
+
+`lab/benign_ctl.sh start|stop|status` controls all three profiles: `start` clears
+stop files and starts the units, `stop` writes stop files, waits up to 25 s for a
+clean exit (so the generator logs its end record), then stops any remaining unit,
+and `status` prints active/enabled plus stop-file state.
+
+```bash
+sudo /opt/mini-edr/lab/benign_ctl.sh start
+sudo /opt/mini-edr/lab/benign_ctl.sh status
+sudo /opt/mini-edr/lab/benign_ctl.sh stop
+```
+
+**How to test.** `pytest -q tests/test_lab_tooling.py -k "systemd or benign_ctl"`
+checks unit contracts, shell syntax and exercises `benign_ctl.sh` start/stop/status
+with a fake `systemctl` and temporary data dir.
+
 ## Test hygiene
 
 `pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a

@@ -1,0 +1,19 @@
+[Unit]
+Description=mini-edr responder (DRY-RUN by default; disabled by default)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/mini-edr
+EnvironmentFile=/etc/mini-edr/agent.env
+# SAFETY: no --enforce here, so the responder only simulates kill/quarantine/isolate
+# and records dry_run results. Add --enforce only after verifying on a disposable VM
+# (and --i-understand only when real nftables isolation is intended).
+ExecStart=/opt/mini-edr/venv/bin/python -m agent.responder --config /opt/mini-edr/config.yaml --loop
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
