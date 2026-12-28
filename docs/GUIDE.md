@@ -177,6 +177,9 @@ API endpoints (all need `X-API-Key`):
   in `data/registry.json`.
 - `scripts/update_history_registry.py` renders the Data/Model registry tables in
   HISTORY.md from `data/registry.json`, between the `REGISTRY:START/END` markers.
+- Root-run scripts (`scripts/run_agent_root.sh`, `scripts/coverage_experiment.py`)
+  chown files/dirs they create back to `SUDO_UID:SUDO_GID`; the coverage experiment
+  has argparse (`--help`, `--out-dir`) and does not run when only `--help` is passed.
 
 **How to run.**
 
@@ -185,6 +188,7 @@ python scripts/benign_activity.py --profile developer --duration 3600
 python scripts/benign_activity.py --profile office-user --dry-run --duration 5
 python -m ml.export_dataset --host "$(hostname)" --since 2026-01-01T00:00:00Z --id demo
 python scripts/update_history_registry.py
+sudo -E "$(command -v python)" scripts/coverage_experiment.py --help
 ```
 
 **How to test.**

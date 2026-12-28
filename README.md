@@ -92,6 +92,7 @@ Then run the agent as root with the auditd process source (network is still poll
 export EDR_API_KEY="change-me"
 scripts/run_agent_root.sh --duration 30
 # equivalent to: sudo -E "$(command -v python)" -m agent.run_sensors --process-source auditd --send "$@"
+# data files created as root are chowned back to SUDO_UID:SUDO_GID
 ```
 
 `--process-source auditd|psutil` overrides `process_source` in `config.yaml`
@@ -101,7 +102,10 @@ still accepted by `/ingest`. Coverage experiment (150 marked commands, psutil vs
 auditd):
 
 ```bash
+sudo -E "$(command -v python)" scripts/coverage_experiment.py --help
 sudo -E "$(command -v python)" scripts/coverage_experiment.py
+# output dir defaults to data/m3_coverage (override with --out-dir); files created as
+# root are chowned back to SUDO_UID:SUDO_GID
 ```
 
 ## Configuration

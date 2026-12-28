@@ -98,6 +98,11 @@ group containing both DELETE and CREATE (rename) becomes one `rename` event on t
 destination path. PARENT paths and failed syscalls are skipped. Process resolution
 uses `resolve_process(host, pid, ts)` during enrichment.
 
+Root-run helpers (`scripts/run_agent_root.sh`, `scripts/coverage_experiment.py`)
+recursively chown files/dirs they create back to `SUDO_UID:SUDO_GID` so the invoking
+user can read them; `coverage_experiment.py` uses argparse (`--help` prints options
+without running the experiment, `--out-dir` selects the output directory).
+
 ## 13. Detection pipeline (S6)
 - Detectors implement `Detector.evaluate(enriched_event) -> list[Signal]`.
 - L1 IOC: `rules/ioc/{ips.txt,domains.txt,sha256.txt}` (one IOC per line, `#`
