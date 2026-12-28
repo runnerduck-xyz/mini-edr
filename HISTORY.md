@@ -2,14 +2,15 @@
 
 ## Current status
 - Last updated: 2026-12-28
-- Last completed: F1.10 (minimal ruff lint config + fixes) — tests green
-- Next: next milestone from BUILD_PLAN.md
+- Last completed: L1.1 (isolated libvirt edr-lab network + idempotent host setup) — tests green
+- Next: L1.2 agent bundle
 
-E1 and F1 DONE
+E1 and F1 DONE; L1 in progress
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-28 | L1.1 isolated libvirt `edr-lab` network + host setup | `lab/libvirt/edr-lab-net.xml` (no forwarding, bridge `virbr-edr`, `192.168.150.0/24`, host `.1`, DHCP `.100-.199`); `lab/host_setup.sh` idempotent define/start/autostart + prints `virsh net-list --all`/`net-info`, installs nothing; `lab/config.victim.yaml` template; `docs/lab.md` design + Mermaid diagram; `tests/test_lab_tooling.py` XML + bash -n checks; GUIDE L1 section | tests green; script not executed on host (user runs with sudo) |
 | 2026-12-28 | F1.10 minimal ruff lint config + fixes | `pyproject.toml` adds `[tool.ruff]` (py311, notebooks excluded, minimal `select = ["E4", "E7", "E9", "F"]`, no formatter/reformat pass); `ruff==0.17.8` pinned in requirements files; fixed findings: unused imports in backend/ml/tests/scripts, ambiguous `l` loop vars in `ml/train.py`, f-string placeholder in test, `# noqa: E402` for sys.path imports in coverage experiment; `.ruff_cache/` gitignored; README/GUIDE/SPEC updated; `ruff check .` and `pytest -W error::ResourceWarning` pass | 299 passed, 1 skipped; ruff clean |
 | 2026-12-28 | F1.10 ruff minimal rules (`E4,E7,E9,F`, py311, notebooks excluded) instead of broad defaults; fixed findings only, no mass reformatting | Syntax/import/name errors are caught without noisy stylistic churn (AGENTS.md small readable diffs); notebooks rely on Restart & Run All |
 | 2026-12-28 | F1.9 pytest summary + ResourceWarning cleanup | `pyproject.toml` pytest `addopts = "-ra"` (removed `-q`, summary printed); `AuditdProcessSensor` gains idempotent `close()`, context manager, `__del__` safety net, closes handle on fstat/seek failure and rotation; `agent.run_sensors` exposes `close_sensors` and calls it on all exit paths; `tests/test_db.py` raw sqlite3 connections closed via `contextlib.closing`; test for sensor close/context manager; GUIDE/SPEC/README updated; `pytest -W error::ResourceWarning` clean | 298 passed, 1 skipped, 0 warnings |
@@ -107,6 +108,7 @@ E1 and F1 DONE
 | 2026-12-28 | F1.4 kill guard requires expected exe match plus start time and refuses self/ancestors/pid 1/kernel threads; quarantine uses strict resolve + symlink-component check + O_NOFOLLOW open/rename | PID reuse and symlink/path tricks can point a queued action at a different process or file; fail-closed guards make enforcement safe on a live host |
 | 2026-12-28 | F1.3 dry-run results are simulations only; incident `contained` requires a real `completed` response; incident detail reports `would_have_contained`/`simulated_actions` | Dry-run must never imply the host was actually contained; showing the count surfaces what enforcement would have done while keeping state truthful |
 | 2026-12-28 | F1.1 decode JSON-text list fields in one helper per store; pending signals rebuild through `signal_from_row` must decode before building `Signal` | Stored JSON text was being iterated as characters when an incident merged pending signals; incident snapshots therefore held per-character event ids instead of event UUIDs |
+| 2026-12-28 | Lab uses isolated libvirt network `edr-lab` (no forwarding, `192.168.150.0/24`) for all EDR traffic; `default` NAT only for installs/updates; backend binds only `192.168.150.1:8000`; API key >=32 hex chars from env/file | Separates EDR telemetry/attack traffic from the internet-facing NAT path; keeps the backend off loopback/public interfaces; prevents weak keys from reaching the lab |
 | 2026-12-28 | F1.2 ML is advisory by default: lone ML never raises incident unless `ml_can_raise_incident_alone: true` (then old >=0.9 exception); signal emission threshold renamed to `ml_signal_min_score` default 0.995 (legacy `ml_threshold` accepted as alias); train/test split by whole process trees | Audit showed synthetic ML false positives on benign exceeded attack and benign validation split leaked same sessions; high ECDF quantile and advisory-only ML suppress ML-only noise while ML still corroborates rules/chains |
 
 ## Environment

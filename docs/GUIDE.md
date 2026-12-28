@@ -438,6 +438,35 @@ is no torch 2.16.0 cp313 wheel on any CUDA 12.x index (only CUDA 13.x, requiring
 newer driver), so the newest usable CUDA 12.x torch was chosen.
 
 
+## L1: Lab tooling
+
+**What it does.** A KVM/libvirt lab on the Parrot host for real benign baseline
+collection: the host runs the backend, dashboard and ML; an Ubuntu Server 22.04 VM
+`victim-01` runs the agent; a Kali VM `attacker-01` joins later. The full topology
+and Mermaid diagram are in `docs/lab.md`. Two libvirt networks are used: `default`
+(NAT, internet) only for installs/updates, and a new isolated network `edr-lab`
+(no forwarding, bridge `virbr-edr`, `192.168.150.0/24`, host `192.168.150.1`, DHCP
+`.100-.199`) for **all** EDR traffic. The backend binds only to `192.168.150.1:8000`;
+all host tools and the dashboard set `EDR_BACKEND_URL=http://192.168.150.1:8000`.
+
+### L1.1 Host network setup
+
+`lab/libvirt/edr-lab-net.xml` defines `edr-lab` with no `<forward>` element and
+DHCP range `.100-.199`. `lab/host_setup.sh` (run with `sudo`) is idempotent: it
+defines the network only if missing, starts it if inactive, sets autostart, and
+prints `virsh net-list --all` / `virsh net-info edr-lab` for verification. It
+installs nothing else.
+
+```bash
+sudo lab/host_setup.sh
+virsh net-list --all                 # edr-lab: active, autostart, persistent
+ip -4 addr show dev virbr-edr        # 192.168.150.1/24
+```
+
+**How to read the output.** `Active: yes`, `Autostart: yes`, `Persistent: yes` and
+the `192.168.150.1` address on `virbr-edr` mean the isolated lab network is ready.
+If the script says the network is already defined it keeps the existing definition.
+
 ## Test hygiene
 
 `pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a

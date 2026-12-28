@@ -1,0 +1,11 @@
+<network>
+  <!-- Isolated EDR lab network: no <forward>, so no NAT/routing to the outside.
+       The host is 192.168.150.1 (backend binds only here); DHCP hands out .100-.199. -->
+  <name>edr-lab</name>
+  <bridge name='virbr-edr' stp='on' delay='0'/>
+  <ip address='192.168.150.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='192.168.150.100' end='192.168.150.199'/>
+    </dhcp>
+  </ip>
+</network>

@@ -1,0 +1,68 @@
+# mini-edr configuration template for the victim VM (L1 lab).
+# Installed as /opt/mini-edr/config.yaml by lab/provision_victim.sh; the
+# provisioning script overwrites backend_url with EDR_BACKEND_URL.
+
+# Name this host reports itself as. "auto" resolves to socket.gethostname().
+# On the victim the hostname is set to victim-01 before provisioning.
+host: "auto"
+
+# All EDR traffic goes over the isolated edr-lab network to the host's edr-lab IP.
+backend_url: "http://192.168.150.1:8000"
+
+# Seconds between sensor polls for slow sources (procfs snapshots, file scans).
+poll_interval: 2.0
+
+# Safety switch: the responder only logs what it *would* do; --enforce is explicit.
+dry_run: true
+
+# Sender batching and spooling.
+batch_size: 50
+flush_interval: 2.0
+db_path: "data/edr.db"
+spool_dir: "data/agent_spool"
+
+# Process source on the victim: auditd sees short-lived execs (needs root).
+process_source: "auditd"
+audit_log_path: "/var/log/audit/audit.log"
+
+# S5: paths watched for writes/attribute changes by auditd (key edr_file).
+file_watch:
+  - /etc/passwd
+  - /etc/shadow
+  - /etc/sudoers
+  - /etc/sudoers.d
+  - /etc/cron.d
+  - /etc/crontab
+  - /etc/cron.daily
+  - /var/spool/cron
+  - /etc/systemd/system
+  - /root/.ssh
+  - /home/*/.ssh
+  - /tmp/edr_sandbox
+
+# S6/S7: detection rules and chains (installed in the bundle; used by the backend).
+rules_dir: "rules/rules"
+iocs_dir: "rules/ioc"
+chains_dir: "rules/chains"
+tree_stop_set: ["systemd", "init", "sshd", "login", "gdm*", "lightdm", "sddm", "tmux", "screen"]
+
+# S8: data tooling paths (relative to /opt/mini-edr).
+datasets_dir: "data/datasets"
+registry_path: "data/registry.json"
+benign_log_path: "data/benign_runs.jsonl"
+benign_web_target: "http://localhost/"
+
+# S9: ML is trained/scored on the host; disabled on the victim.
+models_dir: "models"
+ml_model: ""
+ml_signal_min_score: 0.995
+ml_can_raise_incident_alone: false
+
+# S10: policy/responder/heartbeat on the victim.
+response_mode: "approval"
+allowlist_file: "rules/allowlist.yml"
+quarantine_dir: "data/quarantine"
+state_dir: "data/responder"
+isolation_minutes: 10
+tmp_dirs: ["/tmp", "/var/tmp", "/dev/shm"]
+heartbeat_interval: 30
