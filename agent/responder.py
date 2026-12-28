@@ -2,10 +2,13 @@
 
 Actions are fetched from the backend (`GET /commands?host=...`) and results posted to
 `POST /responses/{id}/result`. Safety guards:
-- kill_process: re-reads /proc/<pid>/stat and verifies the process start time matches the
-  process_key start time before SIGKILL (PIDs are reused after exit).
-- quarantine_file: only files inside configured tmp_dirs, sha256 must match, then move
-  to quarantine_dir, chmod 000 and append an audit record (original path, sha256, time).
+- kill_process: refuses pid 1, the agent itself and its ancestors, and kernel threads;
+  re-reads /proc/<pid>/stat + /proc/<pid>/exe and verifies both the start time and the
+  expected executable path from the process row before SIGKILL (PIDs are reused after
+  exit, exe can be swapped by path tricks).
+- quarantine_file: rejects any symlink component, resolves the path strictly, requires
+  the resolved file inside configured tmp_dirs, hashes/moves with O_NOFOLLOW, sha256
+  must match, then moves to quarantine_dir, chmod 000 and appends an audit record.
 - isolate_host: nftables ruleset allowing only loopback + the backend IP, auto-revert
   after N minutes (default 10). Real isolation also needs --i-understand.
 
@@ -18,12 +21,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import ipaddress
 import json
 import os
-import shutil
 import signal
+import stat
 import socket
 import subprocess
 import sys
@@ -127,6 +131,44 @@ def _result(
     }
 
 
+def _read_proc_ppid(pid: int, proc_root: str | Path) -> int | None:
+    try:
+        stat_text = (Path(proc_root) / str(pid) / "stat").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    closing = stat_text.rfind(")")
+    if closing < 0:
+        return None
+    fields = stat_text[closing + 2 :].split()
+    if len(fields) < 2:
+        return None
+    try:
+        return int(fields[1])  # overall field 4 (ppid)
+    except ValueError:
+        return None
+
+
+def _ancestor_pids(pid: int, proc_root: str | Path, *, limit: int = 64) -> set[int]:
+    ancestors: set[int] = set()
+    current = pid
+    for _ in range(limit):
+        parent = _read_proc_ppid(current, proc_root)
+        if parent is None or parent <= 0 or parent == current or parent in ancestors:
+            break
+        ancestors.add(parent)
+        if parent == 1:
+            break
+        current = parent
+    return ancestors
+
+
+def _read_proc_exe(pid: int, proc_root: str | Path) -> str | None:
+    try:
+        return os.readlink(Path(proc_root) / str(pid) / "exe")
+    except OSError:
+        return None
+
+
 def safe_kill_process(
     params: dict[str, Any],
     *,
@@ -135,10 +177,11 @@ def safe_kill_process(
     clock_ticks: int | None = None,
     kill_fn: Callable[[int, int], Any] | None = None,
 ) -> dict[str, Any]:
-    """Kill one process only if /proc confirms the PID still has the same start time."""
+    """Kill one process only if /proc confirms identity (start time + exe)."""
     process_key = str(params.get("process_key") or "")
     raw_pid = params.get("pid")
     raw_start = params.get("start_time")
+    expected_exe = str(params.get("exe") or "").strip()
     parsed = parse_process_key(process_key) if process_key else None
     if parsed is not None:
         if raw_pid is None:
@@ -161,6 +204,31 @@ def safe_kill_process(
             success=False,
             dry_run=not enforce,
             detail="guard: invalid pid",
+        )
+    if pid == 1:
+        return _result(
+            "kill_process",
+            success=False,
+            dry_run=not enforce,
+            detail="guard: refusing to kill pid 1",
+            pid=pid,
+        )
+    if not expected_exe:
+        return _result(
+            "kill_process",
+            success=False,
+            dry_run=not enforce,
+            detail="guard: missing expected exe",
+            pid=pid,
+        )
+    self_pid = os.getpid()
+    if pid == self_pid or pid in _ancestor_pids(self_pid, proc_root):
+        return _result(
+            "kill_process",
+            success=False,
+            dry_run=not enforce,
+            detail=f"guard: refusing to kill agent itself or ancestor pid {pid}",
+            pid=pid,
         )
     actual_start = read_proc_start_time(
         pid, proc_root=proc_root, clock_ticks=clock_ticks
@@ -187,14 +255,43 @@ def safe_kill_process(
             expected_start_time=expected_start,
             actual_start_time=actual_start,
         )
+    actual_exe = _read_proc_exe(pid, proc_root)
+    if actual_exe is None:
+        return _result(
+            "kill_process",
+            success=False,
+            dry_run=not enforce,
+            detail=(
+                f"guard: cannot read /proc/{pid}/exe "
+                "(kernel thread or process gone?)"
+            ),
+            pid=pid,
+        )
+    if os.path.normpath(actual_exe) != os.path.normpath(expected_exe):
+        return _result(
+            "kill_process",
+            success=False,
+            dry_run=not enforce,
+            detail=(
+                f"guard: pid {pid} exe mismatch "
+                f"(expected {expected_exe}, actual {actual_exe})"
+            ),
+            pid=pid,
+            expected_exe=expected_exe,
+            actual_exe=actual_exe,
+        )
     if not enforce:
         return _result(
             "kill_process",
             success=True,
             dry_run=True,
-            detail=f"would SIGKILL pid {pid} (start_time verified {actual_start:.3f})",
+            detail=(
+                f"would SIGKILL pid {pid} "
+                f"(start_time {actual_start:.3f}, exe {actual_exe} verified)"
+            ),
             pid=pid,
             start_time=actual_start,
+            exe=actual_exe,
         )
     sender = kill_fn if kill_fn is not None else os.kill
     try:
@@ -219,33 +316,106 @@ def safe_kill_process(
         "kill_process",
         success=True,
         dry_run=False,
-        detail=f"SIGKILL sent to pid {pid} (start_time verified {actual_start:.3f})",
+        detail=(
+            f"SIGKILL sent to pid {pid} "
+            f"(start_time {actual_start:.3f}, exe {actual_exe} verified)"
+        ),
         pid=pid,
         start_time=actual_start,
+        exe=actual_exe,
     )
 
 
 # ---- quarantine guard --------------------------------------------------------------
 
 
-def _is_in_tmp_dirs(path: str | Path, tmp_dirs: Sequence[str]) -> bool:
-    absolute = os.path.abspath(str(path))
-    for directory in tmp_dirs:
-        prefix = os.path.abspath(str(directory)).rstrip(os.sep)
-        if prefix and absolute.startswith(prefix + os.sep):
-            return True
-    return False
+def _symlink_component(path: Path) -> Path | None:
+    """Return the first symlink component of an absolute path, if any."""
+    absolute = Path(os.path.abspath(str(path)))
+    current = Path(absolute.anchor or os.sep)
+    for part in absolute.parts[1:]:
+        current = current / part
+        try:
+            mode = os.lstat(current).st_mode
+        except OSError:
+            return None  # missing path is handled by strict resolve
+        if stat.S_ISLNK(mode):
+            return current
+    return None
 
 
-def _sha256_file(path: str | Path) -> str | None:
+def _is_within(path: Path, allowed_dirs: Sequence[Path]) -> bool:
+    return any(path.is_relative_to(directory) for directory in allowed_dirs)
+
+
+def _sha256_file_nofollow(path: Path) -> str | None:
     digest = hashlib.sha256()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with Path(path).open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
+        fd = os.open(path, flags)
     except OSError:
         return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        while True:
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
     return digest.hexdigest()
+
+
+def _move_file_nofollow(source: Path, destination: Path) -> None:
+    """Rename source -> destination using directory fds opened with O_NOFOLLOW."""
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+    src_fd = os.open(source.parent, dir_flags)
+    try:
+        dst_fd = os.open(destination.parent, dir_flags)
+        try:
+            src_stat = os.stat(source.name, dir_fd=src_fd, follow_symlinks=False)
+            if not stat.S_ISREG(src_stat.st_mode):
+                raise OSError(errno.EINVAL, "source is not a regular file")
+            try:
+                os.rename(source.name, destination.name, src_dir_fd=src_fd, dst_dir_fd=dst_fd)
+                return
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+            # Cross-device quarantine: copy via O_NOFOLLOW then unlink source.
+            nofollow = getattr(os, "O_NOFOLLOW", 0)
+            in_fd = os.open(source.name, os.O_RDONLY | nofollow, dir_fd=src_fd)
+            try:
+                if not stat.S_ISREG(os.fstat(in_fd).st_mode):
+                    raise OSError(errno.EINVAL, "source is not a regular file")
+                out_fd = os.open(
+                    destination.name,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow,
+                    0o600,
+                    dir_fd=dst_fd,
+                )
+                try:
+                    while True:
+                        chunk = os.read(in_fd, 1024 * 1024)
+                        if not chunk:
+                            break
+                        os.write(out_fd, chunk)
+                except OSError:
+                    os.close(out_fd)
+                    os.unlink(destination.name, dir_fd=dst_fd)
+                    raise
+                os.close(out_fd)
+            finally:
+                os.close(in_fd)
+            os.unlink(source.name, dir_fd=src_fd)
+        finally:
+            os.close(dst_fd)
+    finally:
+        os.close(src_fd)
 
 
 def safe_quarantine_file(
@@ -269,15 +439,40 @@ def safe_quarantine_file(
             detail="guard: missing path or sha256",
         )
     source = Path(raw_path)
-    if source.is_symlink():
+    symlink = _symlink_component(source)
+    if symlink is not None:
         return _result(
             "quarantine_file",
             success=False,
             dry_run=not enforce,
-            detail=f"guard: refusing to quarantine symlink {source}",
+            detail=f"guard: refusing path with symlink component {symlink}",
             path=str(source),
         )
-    if not source.is_file():
+    try:
+        resolved = source.resolve(strict=True)
+    except OSError:
+        return _result(
+            "quarantine_file",
+            success=False,
+            dry_run=not enforce,
+            detail=f"guard: file not found: {source}",
+            path=str(source),
+        )
+    allowed_resolved: list[Path] = []
+    for directory in tmp_dirs:
+        try:
+            allowed_resolved.append(Path(directory).resolve(strict=True))
+        except OSError:
+            continue
+    if not _is_within(resolved, allowed_resolved):
+        return _result(
+            "quarantine_file",
+            success=False,
+            dry_run=not enforce,
+            detail=f"guard: resolved path is outside tmp_dirs: {source} -> {resolved}",
+            path=str(source),
+        )
+    if not resolved.is_file() or resolved.is_symlink():
         return _result(
             "quarantine_file",
             success=False,
@@ -285,15 +480,7 @@ def safe_quarantine_file(
             detail=f"guard: file not found or not a regular file: {source}",
             path=str(source),
         )
-    if not _is_in_tmp_dirs(source, tmp_dirs):
-        return _result(
-            "quarantine_file",
-            success=False,
-            dry_run=not enforce,
-            detail=f"guard: path is outside tmp_dirs: {source}",
-            path=str(source),
-        )
-    actual_sha = _sha256_file(source)
+    actual_sha = _sha256_file_nofollow(resolved)
     if actual_sha is None:
         return _result(
             "quarantine_file",
@@ -337,7 +524,7 @@ def safe_quarantine_file(
     time_text = _now_iso()
     try:
         quarantine_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(source), str(destination))
+        _move_file_nofollow(resolved, destination)
         os.chmod(destination, 0o000)
         record = {
             "event": "quarantine",
@@ -352,9 +539,9 @@ def safe_quarantine_file(
             handle.write(json.dumps(record, sort_keys=True) + "\n")
     except OSError as exc:
         # Best effort rollback so a failed chmod never loses the original file.
-        if destination.exists() and not source.exists():
+        if destination.exists() and not resolved.exists():
             try:
-                shutil.move(str(destination), str(source))
+                _move_file_nofollow(destination.resolve(), resolved)
             except OSError:
                 pass
         return _result(

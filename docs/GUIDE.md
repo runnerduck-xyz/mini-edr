@@ -279,11 +279,14 @@ window tokens' events).
   guards, and posts the outcome to `POST /responses/{id}/result`. Every action stays in
   the `responses` table as the response log.
 - **Responder safety:** DRY-RUN is the default; `--enforce` is required for real
-  actions. Kill verifies the PID still has the same `/proc` start time (PIDs are
-  reused); quarantine refuses symlinks, files outside `tmp_dirs`, and hash mismatches,
-  then moves the file, `chmod 000`, and writes `quarantine_log.jsonl` with original
-  path, sha256 and time; isolate prints the exact nftables commands in dry-run, and
-  real isolation additionally needs `--i-understand`. The nft table allows loopback
+  actions. Kill requires the expected `exe` from the process row, verifies both
+  `/proc/<pid>/stat` start time and `/proc/<pid>/exe` match (PIDs are reused and
+  paths can be swapped), and refuses pid 1, the agent itself or its ancestors, and
+  kernel threads. Quarantine refuses any symlink component in the original path,
+  resolves strictly and requires the result inside `tmp_dirs`, hashes/moves with
+  `O_NOFOLLOW`, verifies sha256, then `chmod 000` and writes `quarantine_log.jsonl`
+  with original path, sha256 and time. Isolate prints the exact nftables commands in
+  dry-run, and real isolation additionally needs `--i-understand`. The nft table allows loopback
   and the backend IP only and auto-reverts after 10 minutes by default.
 - **Heartbeat:** the agent posts event rate, spool size and sensor stats every 30 s;
   the backend stores `last_seen` per host for the dashboard's System health page.
@@ -316,7 +319,9 @@ python scripts/demo_s10.py
 pytest -q tests/test_policy.py tests/test_responder.py tests/test_heartbeat.py
 ```
 
-The tests mock `/proc` (start-time match, PID reuse mismatch, missing process),
+The tests mock `/proc` (start-time + exe match, PID reuse mismatch, pid 1/self/
+ancestor/kernel-thread refusals, missing process), parent-directory symlink escape
+and path traversal for quarantine,
 mock nftables (apply, failure, auto-revert) and use `httpx.MockTransport` for the
 agent HTTP client; they also cover allowlist matching, approval, command dispatch,
 response log updates, heartbeat storage and the safety guards.

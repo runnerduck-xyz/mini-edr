@@ -30,14 +30,27 @@ KEY = "test-key"
 HEADERS = {"X-API-Key": KEY}
 
 
-def make_proc(root: Path, pid: int, *, start_ticks: int, btime: int = 1000, comm: str = "payload") -> None:
+def make_proc(
+    root: Path,
+    pid: int,
+    *,
+    start_ticks: int,
+    btime: int = 1000,
+    comm: str = "payload",
+    ppid: int = 1,
+    exe: str | None = "/usr/bin/payload",
+) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "stat").write_text(f"cpu 0 0 0 0 0 0 0 0 0 0\nbtime {btime}\n", encoding="utf-8")
     proc_dir = root / str(pid)
     proc_dir.mkdir(parents=True, exist_ok=True)
     # After comm: state, ppid, ..., starttime is the 20th token (field 22 overall).
-    after_comm = "S 1 1234 1234 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 {} 0".format(start_ticks)
+    after_comm = "S {} 1234 1234 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 {} 0".format(
+        ppid, start_ticks
+    )
     (proc_dir / "stat").write_text(f"{pid} ({comm}) {after_comm}\n", encoding="utf-8")
+    if exe is not None:
+        (proc_dir / "exe").symlink_to(exe)
 
 
 # ---- /proc + kill guard ------------------------------------------------------------
@@ -56,7 +69,7 @@ def test_kill_dry_run_checks_start_time_and_calls_nothing(tmp_path: Path) -> Non
     make_proc(proc_root, 1234, start_ticks=5000)
     calls: list[tuple[int, int]] = []
     outcome = safe_kill_process(
-        {"process_key": "host-a:1234:1050.000"},
+        {"process_key": "host-a:1234:1050.000", "exe": "/usr/bin/payload"},
         enforce=False,
         proc_root=proc_root,
         clock_ticks=100,
@@ -72,7 +85,7 @@ def test_kill_enforce_sends_sigkill_when_start_time_matches(tmp_path: Path) -> N
     make_proc(proc_root, 1234, start_ticks=5000)
     calls: list[tuple[int, int]] = []
     outcome = safe_kill_process(
-        {"process_key": "host-a:1234:1050.000"},
+        {"process_key": "host-a:1234:1050.000", "exe": "/usr/bin/payload"},
         enforce=True,
         proc_root=proc_root,
         clock_ticks=100,
@@ -87,7 +100,7 @@ def test_kill_refuses_pid_reuse_start_time_mismatch(tmp_path: Path) -> None:
     make_proc(proc_root, 1234, start_ticks=6000)
     calls: list[tuple[int, int]] = []
     outcome = safe_kill_process(
-        {"process_key": "host-a:1234:1050.000"},
+        {"process_key": "host-a:1234:1050.000", "exe": "/usr/bin/payload"},
         enforce=True,
         proc_root=proc_root,
         clock_ticks=100,
@@ -103,14 +116,16 @@ def test_kill_refuses_missing_proc_or_bad_key(tmp_path: Path) -> None:
     proc_root.mkdir()
     (proc_root / "stat").write_text("btime 1000\n", encoding="utf-8")
     missing = safe_kill_process(
-        {"process_key": "host-a:1234:1050.000"},
+        {"process_key": "host-a:1234:1050.000", "exe": "/usr/bin/payload"},
         enforce=True,
         proc_root=proc_root,
         clock_ticks=100,
         kill_fn=lambda *_: pytest.fail("kill must not run"),
     )
     assert missing["success"] is False and "cannot read start time" in missing["detail"]
-    bad = safe_kill_process({"process_key": "nope"}, enforce=True, proc_root=proc_root)
+    bad = safe_kill_process(
+        {"process_key": "nope", "exe": "/usr/bin/payload"}, enforce=True, proc_root=proc_root
+    )
     assert bad["success"] is False and "missing/invalid" in bad["detail"]
     assert parse_process_key("host-a:12:100.25") == ("host-a", 12, 100.25)
     assert parse_process_key("bad") is None
@@ -119,7 +134,7 @@ def test_kill_refuses_missing_proc_or_bad_key(tmp_path: Path) -> None:
 def test_kill_handles_process_gone_and_permission(tmp_path: Path) -> None:
     proc_root = tmp_path / "proc"
     make_proc(proc_root, 1234, start_ticks=5000)
-    params = {"process_key": "host-a:1234:1050.000"}
+    params = {"process_key": "host-a:1234:1050.000", "exe": "/usr/bin/payload"}
 
     def gone(pid: int, sig: int) -> None:
         raise ProcessLookupError
@@ -130,6 +145,57 @@ def test_kill_handles_process_gone_and_permission(tmp_path: Path) -> None:
     assert safe_kill_process(params, enforce=True, proc_root=proc_root, clock_ticks=100, kill_fn=denied)["success"] is False
     gone_outcome = safe_kill_process(params, enforce=True, proc_root=proc_root, clock_ticks=100, kill_fn=gone)
     assert gone_outcome["success"] is False and "exited before SIGKILL" in gone_outcome["detail"]
+
+
+def test_kill_refuses_pid_1_self_ancestors_kernel_thread_and_exe_mismatch(
+    tmp_path: Path,
+) -> None:
+    proc_root = tmp_path / "proc"
+    make_proc(proc_root, 1, start_ticks=100, exe="/sbin/init")
+    make_proc(proc_root, 1234, start_ticks=5000, exe="/usr/bin/payload")
+    make_proc(proc_root, 777, start_ticks=5000, exe=None)
+    make_proc(proc_root, 888, start_ticks=5000, exe="/bin/true")
+    self_pid = os.getpid()
+    parent_pid = 4321
+    make_proc(proc_root, self_pid, start_ticks=5000, ppid=parent_pid, exe="/usr/bin/python")
+    make_proc(proc_root, parent_pid, start_ticks=100, ppid=1, exe="/usr/bin/bash")
+    calls: list[tuple[int, int]] = []
+    common = {
+        "enforce": True,
+        "proc_root": proc_root,
+        "clock_ticks": 100,
+        "kill_fn": lambda pid, sig: calls.append((pid, sig)),
+    }
+
+    pid1 = safe_kill_process(
+        {"process_key": "host-a:1:101.000", "exe": "/sbin/init"}, **common
+    )
+    assert pid1["success"] is False and "pid 1" in pid1["detail"]
+
+    self_kill = safe_kill_process(
+        {"process_key": f"host-a:{self_pid}:1050.000", "exe": "/usr/bin/python"}, **common
+    )
+    assert self_kill["success"] is False and "agent itself" in self_kill["detail"]
+    ancestor = safe_kill_process(
+        {"process_key": f"host-a:{parent_pid}:101.000", "exe": "/usr/bin/bash"}, **common
+    )
+    assert ancestor["success"] is False and "agent itself" in ancestor["detail"]
+
+    kernel = safe_kill_process(
+        {"process_key": "host-a:777:1050.000", "exe": "/usr/bin/payload"}, **common
+    )
+    assert kernel["success"] is False and "kernel thread" in kernel["detail"]
+
+    mismatch = safe_kill_process(
+        {"process_key": "host-a:888:1050.000", "exe": "/usr/bin/payload"}, **common
+    )
+    assert mismatch["success"] is False and "exe mismatch" in mismatch["detail"]
+
+    missing_exe = safe_kill_process(
+        {"process_key": "host-a:1234:1050.000"}, **common
+    )
+    assert missing_exe["success"] is False and "missing expected exe" in missing_exe["detail"]
+    assert calls == []
 
 
 # ---- quarantine guard --------------------------------------------------------------
@@ -200,6 +266,30 @@ def test_quarantine_guards(tmp_path: Path) -> None:
     link.symlink_to(source)
     symlink = safe_quarantine_file({"path": str(link), "sha256": sha}, enforce=True, config=cfg)
     assert symlink["success"] is False and "symlink" in symlink["detail"]
+
+    # Parent-directory symlink escaping tmp_dirs must be refused.
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "evil.bin"
+    outside_file.write_bytes(b"evil")
+    outside_file_sha = hashlib.sha256(b"evil").hexdigest()
+    (tmp_dir / "linkdir").symlink_to(outside_dir)
+    parent_escape = safe_quarantine_file(
+        {"path": str(tmp_dir / "linkdir" / "evil.bin"), "sha256": outside_file_sha},
+        enforce=True,
+        config=cfg,
+    )
+    assert parent_escape["success"] is False and "symlink component" in parent_escape["detail"]
+    assert outside_file.exists()
+
+    # Path traversal resolving outside allowed dirs is refused too.
+    traversal = safe_quarantine_file(
+        {"path": str(tmp_dir / ".." / "outside.bin"), "sha256": outside_sha},
+        enforce=True,
+        config=cfg,
+    )
+    assert traversal["success"] is False and "outside tmp_dirs" in traversal["detail"]
+    assert outside.exists()
 
     missing = safe_quarantine_file({"path": str(tmp_dir / "nope"), "sha256": sha}, enforce=False, config=cfg)
     assert missing["success"] is False
@@ -424,7 +514,10 @@ def test_run_once_executes_dry_run_and_posts_result(tmp_path: Path) -> None:
                         {
                             "response_id": "r1",
                             "action": "kill_process",
-                            "params": {"process_key": "host-a:1234:1050.000"},
+                            "params": {
+                                "process_key": "host-a:1234:1050.000",
+                                "exe": "/usr/bin/payload",
+                            },
                         }
                     ]
                 },

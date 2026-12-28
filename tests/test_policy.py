@@ -112,6 +112,7 @@ def test_propose_actions_kill_quarantine_and_isolate_conditions() -> None:
     assert set(by_action) == {"kill_process", "quarantine_file", "isolate_host"}
     assert by_action["kill_process"]["params"]["pid"] == 1234
     assert by_action["kill_process"]["params"]["start_time"] == 1000.0
+    assert by_action["kill_process"]["params"]["exe"] == "/tmp/payload"
     assert by_action["quarantine_file"]["target"] == "/tmp/payload"
     assert by_action["isolate_host"]["params"]["revert_minutes"] == 10.0
 
