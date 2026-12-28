@@ -467,6 +467,33 @@ ip -4 addr show dev virbr-edr        # 192.168.150.1/24
 the `192.168.150.1` address on `virbr-edr` mean the isolated lab network is ready.
 If the script says the network is already defined it keeps the existing definition.
 
+### L1.2 Agent bundle
+
+`requirements-agent.txt` pins only what the victim needs to run the agent,
+responder and heartbeat: `pydantic`, `pyyaml`, `httpx`, `psutil` (no torch,
+FastAPI or Streamlit). `lab/build_bundle.sh` builds
+`dist/edr-agent-bundle.tar.gz` plus `dist/edr-agent-bundle.tar.gz.sha256` (both
+gitignored) containing `agent/`, the victim `config.yaml` template
+(`lab/config.victim.yaml`), `rules/`, the audit rule scripts and syscall rules,
+`scripts/benign_activity.py`, the lab scripts/systemd units, `requirements-agent.txt`
+and an internal `SHA256SUMS` file.
+
+```bash
+lab/build_bundle.sh
+cat dist/edr-agent-bundle.tar.gz.sha256
+tar -tzf dist/edr-agent-bundle.tar.gz | head
+```
+
+**How to test.** `tests/test_lab_tooling.py` builds the bundle, checks the sidecar
+sha256 and `SHA256SUMS`, then creates a clean venv under `/tmp`, installs only
+`requirements-agent.txt` and imports `agent.run_sensors`, `agent.responder`,
+`agent.heartbeat` and the auditd sensor, asserting that `fastapi`, `torch` and
+`streamlit` are not installed.
+
+```bash
+pytest -q tests/test_lab_tooling.py -k bundle
+```
+
 ## Test hygiene
 
 `pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a

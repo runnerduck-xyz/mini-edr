@@ -1,0 +1,7 @@
+# Minimum runtime dependencies for the victim agent + responder + heartbeat.
+# Pinned on purpose (AGENTS.md rule 7). No torch, FastAPI or Streamlit here:
+# the victim only collects and ships telemetry; detection/ML run on the host.
+pydantic==2.14.4
+pyyaml==6.0.4
+httpx==0.29.0
+psutil==7.2.2
