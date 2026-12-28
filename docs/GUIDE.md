@@ -617,6 +617,24 @@ the report from deterministic simulator events with synthetic benign windows,
 heartbeats, signals and one truncated/unknown-parent event. The CLI test runs the
 module end to end.
 
+### L1.7 Lab runbook
+
+`lab/RUNBOOK.md` is the copy-paste step-by-step procedure tying L1.1–L1.6
+together: host setup (`host_setup.sh`, venv, private API key file), creating
+`victim-01` in virt-manager (2 vCPU / 3 GB RAM / 25 GB disk, default + `edr-lab`
+NICs, OpenSSH server), `clean-base` and `provisioned` snapshots, building the
+bundle and copying it over the default NAT network, provisioning, starting the
+backend under `systemd-inhibit`, healthcheck, running all benign profiles, a
+24-hour collection plan (bounded hourly healthcheck loop and checkpoint table),
+graceful stop, fetching `benign_runs.jsonl`, dataset export + quality report,
+GPU training commands (`--device cuda`), snapshot reset, and a symptom/cause/fix
+troubleshooting table.
+
+**How to test.** `pytest -q tests/test_lab_tooling.py -k runbook` checks that
+`RUNBOOK.md` contains every required step and command and has balanced code
+fences. All shell scripts in `lab/` are checked with `bash -n` (shellcheck is
+not installed on the dev host).
+
 ## Test hygiene
 
 `pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a

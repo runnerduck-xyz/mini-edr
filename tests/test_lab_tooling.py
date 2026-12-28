@@ -339,6 +339,38 @@ def test_healthcheck_passes_and_fails_with_clear_messages(tmp_path: Path) -> Non
     assert "spool size is 99999999 bytes" in bad.stdout
 
 
+def test_runbook_covers_full_l1_flow() -> None:
+    runbook = LAB / "RUNBOOK.md"
+    assert runbook.exists()
+    text = runbook.read_text(encoding="utf-8")
+    for needle in (
+        "host_setup.sh",
+        "2 vCPU",
+        "3072 MiB",
+        "25 GB",
+        "OpenSSH",
+        "edr-lab",
+        "clean-base",
+        "provisioned",
+        "build_bundle.sh",
+        "scp",
+        "provision_victim.sh",
+        "backend_run.sh",
+        "healthcheck.sh",
+        "benign_ctl.sh",
+        "24-hour",
+        "ml.export_dataset",
+        "ml.dataset_report",
+        "--benign-log",
+        "--device cuda",
+        "Troubleshooting",
+        "edr-responder",
+        "DRY-RUN",
+    ):
+        assert needle in text, f"RUNBOOK.md missing: {needle}"
+    assert text.count("```") % 2 == 0  # balanced code fences
+
+
 def test_build_bundle_contains_agent_inputs_and_checksums() -> None:
     script = LAB / "build_bundle.sh"
     _bash_syntax(script)

@@ -2,14 +2,15 @@
 
 ## Current status
 - Last updated: 2026-12-28
-- Last completed: L1.6 (heartbeat history + baseline quality report) — tests green
-- Next: L1.7 lab runbook
+- Last completed: L1.7 (copy-paste lab runbook) — tests green
+- Next: run `lab/RUNBOOK.md` on the host/VM to collect the real 24h benign baseline (then S12 attack simulations)
 
-E1 and F1 DONE; L1 in progress
+E1 and F1 DONE; L1 DONE
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-28 | L1.7 lab runbook | `lab/RUNBOOK.md` copy-paste flow: host prerequisites + private key file (>=32 hex), `host_setup.sh`, virt-manager victim (2 vCPU/3GB/25GB, two NICs default+edr-lab, OpenSSH), `clean-base` + `provisioned` snapshots, `build_bundle.sh` + scp over default NAT, `provision_victim.sh` (hidden key prompt), backend + `systemd-inhibit` + dashboard, healthcheck, benign profiles, bounded 24h collection loop + checkpoint table, graceful stop, copy benign log, export + dataset_report, GPU training (`--device cuda`), snapshot reset, troubleshooting table; static runbook test; GUIDE updated | tests green; lab not executed on VM/host (user runs) |
 | 2026-12-28 | L1.6 baseline quality report | `heartbeat_history(host, ts)` appended on every heartbeat + `list_heartbeat_history` (latest-row API unchanged); `ml/dataset_report.py` CLI `--host --since --until --out [--db --benign-log]` reports duration, per-type-per-hour sparkline, unique count + top 30 exes, distinct `(parent_exe, exe)` pairs + discovery curve, gaps >2 min, truncated and unknown-parent rates, benign-time rule/chain/IOC hits grouped by rule id (counts + up to 3 sample cmdlines, benign_runs.jsonl windows with full-window fallback), verdict warnings (<6h, new pair in last 2h, rule >20 hits); SPEC section 17 updated; synthetic simulator tests + heartbeat history tests + CLI test | 15 tests green; ruff clean |
 | 2026-12-28 | L1.5 host backend launcher + healthcheck | `lab/backend_run.sh` requires >=32 hex `EDR_API_KEY` (env or `EDR_API_KEY_FILE`), validates uvicorn import, binds only `192.168.150.1:8000` (configurable), runs under `systemd-inhibit --what=idle:sleep:handle-lid-switch`, logs to `data/logs/backend.log`; `lab/healthcheck.sh` checks `/health`, victim-01 heartbeat age, events/min over 5 min, spool size, disk free, prints OK/FAIL and exits non-zero with summary; tests stub HTTP backend pass/fail + key guards | tests green |
 | 2026-12-28 | L1.4 systemd units + benign_ctl | `lab/systemd/edr-agent.service` (root, EnvironmentFile, auditd source, --send --heartbeat --duration 0, Restart=always); `edr-responder.service` (DRY-RUN default no --enforce, disabled by default); `edr-benign@.service` (template, Restart=on-failure, wrapper `lab/benign_run_as.sh` maps profile -> edruser/opsuser and sets per-profile stop file, no API key env); `lab/benign_ctl.sh start|stop|status` for all profiles (stop writes stop files, waits, then stops units); tests unit contracts + benign_ctl with fake systemctl | tests green |
@@ -113,6 +114,7 @@ E1 and F1 DONE; L1 in progress
 | 2026-12-28 | F1.4 kill guard requires expected exe match plus start time and refuses self/ancestors/pid 1/kernel threads; quarantine uses strict resolve + symlink-component check + O_NOFOLLOW open/rename | PID reuse and symlink/path tricks can point a queued action at a different process or file; fail-closed guards make enforcement safe on a live host |
 | 2026-12-28 | F1.3 dry-run results are simulations only; incident `contained` requires a real `completed` response; incident detail reports `would_have_contained`/`simulated_actions` | Dry-run must never imply the host was actually contained; showing the count surfaces what enforcement would have done while keeping state truthful |
 | 2026-12-28 | F1.1 decode JSON-text list fields in one helper per store; pending signals rebuild through `signal_from_row` must decode before building `Signal` | Stored JSON text was being iterated as characters when an incident merged pending signals; incident snapshots therefore held per-character event ids instead of event UUIDs |
+| 2026-12-28 | L1 runbook assumes host repo root, VM username `edr` (configurable via `VM_USER`), two snapshots (`clean-base`, `provisioned`), benign log fetched from victim and passed via `--benign-log`, and a bounded 24h healthcheck loop (25 hourly checks) | Keeps the full lab reproducible/copy-paste without hard-coding usernames or host paths; copying the victim's benign log lets the quality report use real benign windows instead of the full-window fallback; snapshots make repeated baseline runs cheap |
 | 2026-12-28 | Heartbeat history is append-only in `heartbeat_history`; dataset report groups benign-time signals by rule id (layer shown in table), treats unknown parent as missing `parent_exe` or psutil `ppid == 1`, and falls back to the full window when no benign log exists | Keeps existing `/heartbeats` contract/API intact while enabling gap detection; matches enrichment's unknown-parent rule; avoids silently reporting zero hits when the benign log is absent |
 | 2026-12-28 | Host tools accept the API key from env or `EDR_API_KEY_FILE` and enforce >=32 hex chars; healthcheck fetches events/min via `/events?since=-5m&limit=1000` (capped display at >=200/min) and disk check via `df` on `data/` | Keeps secrets out of command lines/files in git while allowing a private key file; avoids adding an API endpoint just for the healthcheck, and makes all failure reasons explicit |
 | 2026-12-28 | Benign profiles run through `lab/benign_run_as.sh` wrapper (`office-user`/`developer` -> `edruser`, `admin` -> `opsuser`) with per-profile stop files; benign unit has no EnvironmentFile | systemd `User=` cannot map profile instances to different users; wrapper drops privileges via `runuser` and keeps the API key out of unprivileged benign processes; per-profile stop files let profiles end independently and log end records |
@@ -178,8 +180,17 @@ E1 and F1 DONE; L1 in progress
 - S9 models are trained on the synthetic simulator only; collect real benign activity + controlled attack data before tuning thresholds or trusting precision/recall. At an ECDF threshold of 0.9 the benign alert rate is ~10% by construction.
 - S10 responder uses `nft` for host isolation; enforce paths were tested only with a mocked nft runner, not on the dev host. Quarantine/kill enforce should be verified on a disposable VM first. Isolated hosts need outbound DNS/backend resolution considered if `backend_url` uses a hostname (the ruleset allows the resolved IP only).
 - S11 dashboard pages were smoke-tested via imports, MockTransport client tests and bare-mode render; full browser E2E against a populated backend remains a manual check. Overview events/min uses the last 1000 stored events because `/events` is capped at 1000 per call.
+- L1 lab scripts and systemd units are statically checked (`bash -n`, contract tests, fake-systemctl / stub-backend tests) but were deliberately not run on libvirt, VMs or with sudo during the build; the real run is the next user step via `lab/RUNBOOK.md`.
+- L1 `provisioned` snapshot contains `/etc/mini-edr/agent.env` (API key): treat snapshots/VM disks as secrets and rotate the key if a snapshot is shared.
+- L1 heartbeat-history gaps can only be reported for heartbeats recorded after L1.6; pre-existing `heartbeats` rows have no history backfill.
+- L1 lab has no automated scheduler: the 24h collection loop and snapshots are manual/runbook-driven; verify on the VM that the isolated `edr-lab` DHCP does not install a conflicting default route beside the `default` NAT gateway (`ip route`).
 
 ## How to run everything
+
+**L1 lab (host + victim VM):** follow `lab/RUNBOOK.md`; topology/diagram in
+`docs/lab.md`; host scripts in `lab/` (network setup, bundle build, victim
+provision, systemd units, backend launcher, healthcheck, benign profiles) and the
+quality report is `python -m ml.dataset_report --host victim-01 --since A --until B --out data/reports/<id>.md`.
 
 **Setup / tests**
 
