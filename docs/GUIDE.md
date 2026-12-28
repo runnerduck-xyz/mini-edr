@@ -585,6 +585,38 @@ guards (`bash -n`, `--help`, missing/weak key), and runs `healthcheck.sh` agains
 local stub HTTP backend for both a healthy pass and a failure case (stale heartbeat,
 no events, oversized spool).
 
+### L1.6 Baseline quality report
+
+`python -m ml.dataset_report` reads the stored SQLite database (read-only helpers),
+builds a Markdown report for one host and window, and tells you whether a benign
+baseline is clean enough to train on. Heartbeats are now appended to a
+`heartbeat_history` table (the existing `/heartbeats` API still shows the latest row
+per host) so real collection gaps can be found.
+
+```bash
+python -m ml.dataset_report --host victim-01 \
+    --since 2026-12-28T09:00:00.000Z --until 2026-12-29T09:00:00.000Z \
+    --out data/reports/l1-baseline-01.md
+# optional: --db path/to/edr.db  --benign-log path/to/benign_runs.jsonl
+```
+
+The report contains: duration; events per type per hour with a Unicode text
+sparkline; unique exe count and top 30 exes; distinct `(parent_exe, exe)` pairs with
+a per-hour discovery curve; heartbeat gaps longer than 2 minutes (including edges
+of the window); truncated and unknown-parent rates (`parent_exe` missing, or a
+psutil event with `ppid == 1`); rule/chain/IOC signals that fired during benign
+activity windows from `benign_runs.jsonl`, grouped by rule id with hit counts and up
+to 3 sample cmdlines (falls back to the whole window with a note if no benign log
+exists); and a verdict. The verdict is **NEEDS ATTENTION** if any warning applies:
+window shorter than 6 hours, a new `(parent_exe, exe)` pair first seen in the last
+2 hours, or any rule id firing more than 20 times in benign time.
+
+**How to test.** `pytest -q tests/test_dataset_report.py tests/test_heartbeat.py`
+covers the helpers, backlog/benign window parsing, heartbeat history, and builds
+the report from deterministic simulator events with synthetic benign windows,
+heartbeats, signals and one truncated/unknown-parent event. The CLI test runs the
+module end to end.
+
 ## Test hygiene
 
 `pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a

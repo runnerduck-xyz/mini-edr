@@ -234,8 +234,11 @@ without running the experiment, `--out-dir` selects the output directory).
 - Heartbeat: agent POSTs `/heartbeat` (host, event_rate, spool_size, sensor_stats) every
   `heartbeat_interval` (default 30 s); backend stores one `heartbeats` row per host
   with `last_seen`, event rate, spool size and sensor stats. `GET /heartbeats` (optional
-  `host`) lists them. `python -m agent.heartbeat --once` also sends one standalone
-  beat; `agent.run_sensors --send --heartbeat` includes live sensor stats.
+  `host`) lists them. Every accepted heartbeat is also appended to
+  `heartbeat_history(host, ts)` (queried by `list_heartbeat_history`) so baseline
+  quality reports can find collection gaps while `GET /heartbeats` stays one row per
+  host. `python -m agent.heartbeat --once` also sends one standalone beat;
+  `agent.run_sensors --send --heartbeat` includes live sensor stats.
 - Response and heartbeat tables are created by `db.init_db`; config keys added:
   `response_mode`, `allowlist_file`, `quarantine_dir`, `state_dir`,
   `isolation_minutes`, `tmp_dirs`, `heartbeat_interval`.

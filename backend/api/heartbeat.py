@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -26,6 +27,16 @@ CREATE TABLE IF NOT EXISTS heartbeats (
 )
 """
 
+# Append-only history so baseline quality reports can find heartbeat gaps, while
+# the `heartbeats` table stays the latest snapshot used by the API/dashboard.
+HEARTBEAT_HISTORY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS heartbeat_history (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    host TEXT NOT NULL,
+    ts   TEXT NOT NULL
+)
+"""
+
 
 class HeartbeatPayload(BaseModel):
     host: str = Field(min_length=1, max_length=255)
@@ -37,6 +48,11 @@ class HeartbeatPayload(BaseModel):
 
 def init_heartbeats_table(conn: sqlite3.Connection) -> None:
     conn.execute(HEARTBEATS_SCHEMA)
+    conn.execute(HEARTBEAT_HISTORY_SCHEMA)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_heartbeat_history_host_ts "
+        "ON heartbeat_history(host, ts)"
+    )
 
 
 def _now_iso() -> str:
@@ -76,6 +92,10 @@ def post_heartbeat(payload: HeartbeatPayload) -> dict[str, Any]:
                 json.dumps(payload.sensor_stats, sort_keys=True),
             ),
         )
+        conn.execute(
+            "INSERT INTO heartbeat_history (host, ts) VALUES (?, ?)",
+            (payload.host, now),
+        )
     return {
         "ok": True,
         "host": payload.host,
@@ -105,3 +125,28 @@ def list_heartbeats(
 def get_heartbeats(host: str | None = None) -> dict[str, Any]:
     rows = list_heartbeats(host=host)
     return {"count": len(rows), "heartbeats": rows}
+
+
+def list_heartbeat_history(
+    *,
+    host: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    db_path: str | Path | None = None,
+) -> list[str]:
+    """Recorded heartbeat timestamps (oldest first) for quality/gap reports."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    for column, value, operator in (
+        ("host", host, "="),
+        ("ts", since, ">="),
+        ("ts", until, "<="),
+    ):
+        if value is not None:
+            clauses.append(f"{column} {operator} ?")
+            params.append(value)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    sql = f"SELECT ts FROM heartbeat_history {where} ORDER BY ts ASC, id ASC"
+    with db.connect_db(db_path) as conn:
+        init_heartbeats_table(conn)
+        return [str(row["ts"]) for row in conn.execute(sql, params)]

@@ -57,6 +57,38 @@ def test_heartbeat_api_stores_and_updates_last_seen_per_host(db_path: Path) -> N
     assert client.post("/heartbeat", json={"host": "h"}).status_code == 401
 
 
+def test_heartbeat_history_is_appended_while_latest_row_stays_one_per_host(
+    db_path: Path,
+) -> None:
+    from backend.api.heartbeat import list_heartbeat_history
+    from backend.storage import db
+
+    for rate in (1.0, 2.0, 3.0):
+        response = client.post(
+            "/heartbeat",
+            json={"host": "hist-host", "event_rate": rate, "spool_size": 0, "sensor_stats": {}},
+            headers=HEADERS,
+        )
+        assert response.status_code == 200
+    client.post("/heartbeat", json={"host": "other-host"}, headers=HEADERS)
+
+    latest = client.get("/heartbeats", params={"host": "hist-host"}, headers=HEADERS).json()
+    assert latest["count"] == 1
+    assert latest["heartbeats"][0]["event_rate"] == 3.0
+
+    history = list_heartbeat_history(host="hist-host")
+    assert len(history) == 3
+    assert history == sorted(history)
+
+    with db.connect_db(db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM heartbeats").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM heartbeat_history").fetchone()[0] == 4
+
+    assert len(list_heartbeat_history(host="hist-host", since=history[1])) == 2
+    assert list_heartbeat_history(host="hist-host", until=history[0]) == [history[0]]
+    assert list_heartbeat_history(host="missing-host") == []
+
+
 def test_heartbeat_sender_payload_and_key() -> None:
     requests: list[httpx.Request] = []
 
