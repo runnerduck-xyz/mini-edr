@@ -552,6 +552,39 @@ sudo /opt/mini-edr/lab/benign_ctl.sh stop
 checks unit contracts, shell syntax and exercises `benign_ctl.sh` start/stop/status
 with a fake `systemctl` and temporary data dir.
 
+### L1.5 Host backend launcher and healthcheck
+
+`lab/backend_run.sh` requires `EDR_API_KEY` (or `EDR_API_KEY_FILE`, >= 32 hex
+chars), refuses to start without it, and launches uvicorn bound **only** to
+`192.168.150.1:8000` (override with `EDR_BACKEND_HOST` / `EDR_BACKEND_PORT`) inside
+`systemd-inhibit --what=idle:sleep:handle-lid-switch` so the laptop cannot suspend
+during collection. Output appends to `data/logs/backend.log`.
+
+```bash
+export EDR_API_KEY=...                      # or EDR_API_KEY_FILE=/path/to/key
+lab/backend_run.sh                          # foreground; logs to data/logs/backend.log
+tail -f data/logs/backend.log
+```
+
+`lab/healthcheck.sh` runs on the host and prints `OK:`/`FAIL:` lines for: backend
+`/health`; last heartbeat age of `victim-01`; events/min over the last 5 minutes;
+heartbeat-reported spool size; and free disk space on `data/`. Any failure makes
+the script exit non-zero and repeats a clear `healthcheck FAILED` summary.
+
+```bash
+export EDR_API_KEY=...
+export EDR_BACKEND_URL=http://192.168.150.1:8000
+lab/healthcheck.sh
+# tunables: EDR_HEALTH_HOST, EDR_HEARTBEAT_MAX_AGE_SECONDS (120),
+# EDR_MIN_EVENTS_PER_MIN (1), EDR_MAX_SPOOL_BYTES (5 MiB),
+# EDR_MIN_DISK_FREE_MB (1024), EDR_DISK_PATH
+```
+
+**How to test.** `tests/test_lab_tooling.py` checks the scripts' syntax and key
+guards (`bash -n`, `--help`, missing/weak key), and runs `healthcheck.sh` against a
+local stub HTTP backend for both a healthy pass and a failure case (stale heartbeat,
+no events, oversized spool).
+
 ## Test hygiene
 
 `pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a

@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import venv
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAB = REPO_ROOT / "lab"
@@ -184,6 +190,155 @@ def test_benign_ctl_start_stop_status_with_fake_systemctl(tmp_path: Path) -> Non
     assert bad.returncode == 2
 
 
+TEST_API_KEY = "a" * 32
+
+
+def _iso_ago(seconds: float) -> str:
+    moment = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class _StubBackend:
+    """Minimal HTTP stub for healthcheck tests (no FastAPI dependency)."""
+
+    def __init__(self, state: dict[str, Any]) -> None:
+        self.state = state
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_GET(self) -> None:  # noqa: N802
+                path = urlparse(self.path).path
+                if path == "/health":
+                    code, payload = 200, {"status": "ok"}
+                elif self.headers.get("X-API-Key") != TEST_API_KEY:
+                    code, payload = 401, {"detail": "missing or invalid X-API-Key"}
+                elif path == "/heartbeats":
+                    code = 200
+                    payload = {
+                        "count": 1,
+                        "heartbeats": [
+                            {
+                                "host": "victim-01",
+                                "last_seen": outer.state["last_seen"],
+                                "event_rate": 0.5,
+                                "spool_size": outer.state["spool_size"],
+                                "sensor_stats": {},
+                            }
+                        ],
+                    }
+                elif path == "/events":
+                    code = 200
+                    payload = {"count": outer.state["events"], "events": []}
+                else:
+                    code, payload = 404, {"detail": "not found"}
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self) -> "_StubBackend":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.server.shutdown()
+        self.thread.join(timeout=5)
+        self.server.server_close()
+
+
+def _healthcheck_env(url: str, tmp_path: Path) -> dict[str, str]:
+    return {
+        **os.environ,
+        "EDR_API_KEY": TEST_API_KEY,
+        "EDR_BACKEND_URL": url,
+        "EDR_HEALTH_HOST": "victim-01",
+        "EDR_HEARTBEAT_MAX_AGE_SECONDS": "120",
+        "EDR_MIN_EVENTS_PER_MIN": "1",
+        "EDR_MAX_SPOOL_BYTES": "5242880",
+        "EDR_MIN_DISK_FREE_MB": "1",
+        "EDR_DISK_PATH": str(tmp_path),
+    }
+
+
+def test_backend_run_script_syntax_help_and_key_guard() -> None:
+    script = LAB / "backend_run.sh"
+    _bash_syntax(script)
+    help_result = subprocess.run(
+        ["bash", str(script), "--help"], capture_output=True, text=True, check=False
+    )
+    assert help_result.returncode == 0
+    text = script.read_text(encoding="utf-8")
+    assert "systemd-inhibit" in text
+    assert "--what=idle:sleep:handle-lid-switch" in text
+    assert "192.168.150.1" in text
+    assert "data/logs" in text
+    assert "EDR_API_KEY_FILE" in text
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("EDR_API_KEY")}
+    env["PATH"] = os.environ.get("PATH", "")
+    missing = subprocess.run(
+        ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+    )
+    assert missing.returncode == 1
+    assert "EDR_API_KEY is not set" in missing.stderr
+
+    env["EDR_API_KEY"] = "too-short"
+    short = subprocess.run(
+        ["bash", str(script)], env=env, capture_output=True, text=True, check=False
+    )
+    assert short.returncode == 1
+    assert "32 hex" in short.stderr
+
+
+def test_healthcheck_passes_and_fails_with_clear_messages(tmp_path: Path) -> None:
+    script = LAB / "healthcheck.sh"
+    _bash_syntax(script)
+    help_result = subprocess.run(
+        ["bash", str(script), "--help"], capture_output=True, text=True, check=False
+    )
+    assert help_result.returncode == 0
+
+    good_state = {"last_seen": _iso_ago(5), "spool_size": 0, "events": 20}
+    with _StubBackend(good_state) as backend:
+        result = subprocess.run(
+            ["bash", str(script)],
+            env=_healthcheck_env(backend.url, tmp_path),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "healthcheck OK" in result.stdout
+    assert "last heartbeat for victim-01: 5" in result.stdout
+    assert "events/min over last 5 min for victim-01: 4.00" in result.stdout
+    assert "spool size: 0 bytes" in result.stdout
+    assert "disk free" in result.stdout
+
+    bad_state = {"last_seen": _iso_ago(600), "spool_size": 99_999_999, "events": 0}
+    with _StubBackend(bad_state) as backend:
+        bad = subprocess.run(
+            ["bash", str(script)],
+            env=_healthcheck_env(backend.url, tmp_path),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    assert bad.returncode != 0
+    assert "healthcheck FAILED" in bad.stdout
+    assert "last heartbeat for victim-01 is" in bad.stdout
+    assert "events/min over last 5 min" in bad.stdout
+    assert "spool size is 99999999 bytes" in bad.stdout
+
+
 def test_build_bundle_contains_agent_inputs_and_checksums() -> None:
     script = LAB / "build_bundle.sh"
     _bash_syntax(script)
@@ -219,6 +374,8 @@ def test_build_bundle_contains_agent_inputs_and_checksums() -> None:
         "lab/systemd/edr-benign@.service",
         "lab/benign_ctl.sh",
         "lab/benign_run_as.sh",
+        "lab/backend_run.sh",
+        "lab/healthcheck.sh",
         "SHA256SUMS",
     }
     missing = expected - names
