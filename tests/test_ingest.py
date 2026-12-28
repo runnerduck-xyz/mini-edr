@@ -213,3 +213,24 @@ def test_backend_still_accepts_schema_1_0_events(db_path: Path) -> None:
     assert response.json() == {"accepted": 1, "duplicates": 0, "rejected": []}
     stored = client.get("/events", headers=HEADERS).json()["events"][0]
     assert stored["event_id"] == payload["event_id"]
+
+
+def test_ingest_rejects_any_string_field_over_16384(db_path: Path) -> None:
+    oversized = make_payload(pid=1)
+    oversized["process"]["cmdline"] = "x" * 16385
+    oversized_host = make_payload(pid=2)
+    oversized_host["host"] = "h" * 16385
+    boundary = make_payload(pid=3)
+    boundary["process"]["cmdline"] = "y" * 16384
+
+    body = client.post(
+        "/ingest", json=[oversized, oversized_host, boundary], headers=HEADERS
+    ).json()
+
+    assert body["accepted"] == 1
+    assert len(body["rejected"]) == 2
+    assert body["rejected"][0]["index"] == 0
+    assert "string too long" in body["rejected"][0]["error"]
+    assert body["rejected"][1]["index"] == 1
+    assert "string too long" in body["rejected"][1]["error"]
+    assert db.count_events(db_path) == 1

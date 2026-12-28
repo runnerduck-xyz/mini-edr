@@ -21,6 +21,7 @@ from backend.enrichment import processes as enrichment
 from backend.storage import db
 
 MAX_BATCH = 1000
+MAX_STRING_FIELD_CHARS = 16384
 
 router = APIRouter()
 
@@ -42,6 +43,26 @@ def _format_validation_error(exc: ValidationError) -> str:
         location = ".".join(str(part) for part in error["loc"]) or "event"
         parts.append(f"{location}: {error['msg']}")
     return "; ".join(parts)
+
+
+def _oversized_string(value: Any, path: str = "event") -> str | None:
+    """Find the first string field over MAX_STRING_FIELD_CHARS, with its path."""
+    if isinstance(value, str):
+        if len(value) > MAX_STRING_FIELD_CHARS:
+            return f"{path}: string too long ({len(value)} > {MAX_STRING_FIELD_CHARS})"
+        return None
+    if isinstance(value, dict):
+        for key, item in value.items():
+            problem = _oversized_string(item, f"{path}.{key}")
+            if problem is not None:
+                return problem
+        return None
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            problem = _oversized_string(item, f"{path}[{index}]")
+            if problem is not None:
+                return problem
+    return None
 
 
 def _normalize_ts(name: str, value: str | None) -> str | None:
@@ -76,6 +97,10 @@ def ingest(payload: list[dict[str, Any]], background_tasks: BackgroundTasks) -> 
     events: list[Event] = []
     rejected: list[dict[str, Any]] = []
     for index, item in enumerate(payload):
+        oversized = _oversized_string(item)
+        if oversized is not None:
+            rejected.append({"index": index, "error": oversized})
+            continue
         try:
             events.append(Event.model_validate(item))
         except ValidationError as exc:

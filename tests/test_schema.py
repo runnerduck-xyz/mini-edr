@@ -10,6 +10,7 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
+from agent.normalizer import MAX_EVENT_STRING_CHARS
 from agent.schema import Event, make_process_key, new_event, utc_now_iso
 
 HOST = "test-host"
@@ -47,7 +48,7 @@ def event_kwargs(**overrides: object) -> dict[str, object]:
 def test_valid_process_event() -> None:
     event = Event(**event_kwargs())
 
-    assert event.schema_version == "1.2"
+    assert event.schema_version == "1.3"
     assert event.type == "process_exec"
     assert event.process is not None
     assert event.net is None and event.file is None and event.auth is None
@@ -57,7 +58,7 @@ def test_valid_process_event() -> None:
 def test_new_event_fills_boilerplate() -> None:
     event = new_event(HOST, "process_exec", process=process_payload())
 
-    assert event.schema_version == "1.2"
+    assert event.schema_version == "1.3"
     assert uuid.UUID(event.event_id).version == 4
     assert event.ts.endswith("Z") and len(event.ts) == 24  # 2026-12-14T15:04:05.123Z
     assert event.host == HOST
@@ -131,7 +132,7 @@ def test_make_process_key_is_stable_and_readable() -> None:
             },
             "must not set the 'net' object",
         ),
-        ({"schema_version": "2.0"}, "Input should be '1.0', '1.1' or '1.2'"),
+        ({"schema_version": "2.0"}, "Input should be '1.0', '1.1', '1.2' or '1.3'"),
         ({"type": "dns_query"}, "Input should be"),
         ({"host": ""}, "at least 1 character"),
         ({"event_id": "not-a-uuid"}, "uuid"),
@@ -150,7 +151,7 @@ def test_invalid_events_are_rejected(overrides: dict, message: str) -> None:
 
 def test_schema_1_1_fields_defaults_and_old_1_0_accepted() -> None:
     event = new_event(HOST, "process_exec", process=process_payload(), source="auditd")
-    assert event.schema_version == "1.2"
+    assert event.schema_version == "1.3"
     assert event.source == "auditd"
     assert event.process is not None and event.process.start_time_approx is False
 
@@ -165,3 +166,31 @@ def test_schema_1_1_fields_defaults_and_old_1_0_accepted() -> None:
 
     with pytest.raises(ValidationError, match="Input should be 'psutil' or 'auditd'"):
         Event(**event_kwargs(source="auditd-agent"))
+
+
+def test_schema_1_3_normalizer_truncates_and_flags_truncated() -> None:
+    long_text = "A" * (MAX_EVENT_STRING_CHARS + 100)
+    event = new_event(
+        HOST,
+        "process_exec",
+        process=process_payload(cmdline=long_text, exe=long_text, parent_exe=long_text),
+    )
+    assert event.process is not None
+    assert len(event.process.cmdline or "") == MAX_EVENT_STRING_CHARS
+    assert len(event.process.exe or "") == MAX_EVENT_STRING_CHARS
+    assert len(event.process.parent_exe or "") == MAX_EVENT_STRING_CHARS
+    assert event.process.truncated is True
+
+    short = new_event(HOST, "process_exec", process=process_payload())
+    assert short.process is not None and short.process.truncated is False
+
+    file_event = new_event(
+        HOST, "file_change", file={"pid": 1, "path": long_text, "op": "create"}
+    )
+    assert file_event.file is not None
+    assert len(file_event.file.path) == MAX_EVENT_STRING_CHARS
+
+    # Older schema versions still parse and default truncated to False.
+    old = Event(**event_kwargs(schema_version="1.2"))
+    assert old.schema_version == "1.2"
+    assert old.process is not None and old.process.truncated is False

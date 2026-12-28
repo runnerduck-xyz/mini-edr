@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from backend.detection.base import Detector, Signal, make_signal, signal_process_key
+from backend.detection.regex_safety import unsafe_regex_reason
 from backend.enrichment.processes import EnrichedEvent
 
 EVENT_TYPES = {"process_exec", "net_connect", "file_change", "auth"}
@@ -29,6 +30,8 @@ SUPPORTED_FIELDS = {
     "op",
 }
 TECHNIQUE_RE = re.compile(r"^T\d{4}(?:\.\d{3})?$")
+# Regex rules only see a bounded cmdline prefix so huge inputs cannot stall ingest.
+CMDLINE_REGEX_MAX_CHARS = 4096
 
 
 class RuleError(ValueError):
@@ -85,6 +88,12 @@ def validate_predicate_map(raw: Any, where: str, errors: list[str]) -> dict[str,
                         re.compile(pattern)
                     except re.error as exc:
                         errors.append(f"{where}.cmdline_regex invalid regex {pattern!r}: {exc}")
+                        continue
+                    unsafe = unsafe_regex_reason(pattern)
+                    if unsafe is not None:
+                        errors.append(
+                            f"{where}.cmdline_regex unsafe regex {pattern!r}: {unsafe}"
+                        )
                 cleaned[field] = value
         elif field == "lineage_contains":
             values = value if isinstance(value, list) else [value]
@@ -241,7 +250,11 @@ def _string_predicate(expected: Any, actual: str | None, *, use_regex: bool = Fa
     options = expected if isinstance(expected, list) else [expected]
     for option in options:
         if use_regex:
-            if re.search(option, actual):
+            # Defense in depth: rules_lint rejects these, but a Rule built directly
+            # must never hang the detection pipeline on catastrophic backtracking.
+            if unsafe_regex_reason(option) is not None:
+                continue
+            if re.search(option, actual[:CMDLINE_REGEX_MAX_CHARS]):
                 return True
         elif fnmatch.fnmatchcase(actual, option):
             return True

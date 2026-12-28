@@ -3,7 +3,7 @@
 Plain-words guide to every stage. Read in order; each section says what the piece does,
 how to run it, and how to read its output.
 
-## S4: Enrichment, inventory, schema 1.2
+## S4: Enrichment, inventory, schema 1.3
 
 **What it does.** Events describe processes by `process_key = host:pid:start_time`,
 because PIDs are reused. S4 adds two optional fields (schema 1.2): `preexisting`
@@ -88,7 +88,11 @@ incidents itself:
   (MITRE ATT&CK id), `score` (0-1), `match` and optional `not`. `match` is AND across
   fields, a list inside a field is OR, and path-like strings accept globs. Supported
   fields: `type`, `exe`, `parent_exe`, `cmdline_regex`, `user`, `lineage_contains`,
-  `dst_port`, `dst_ip_public`, `path`, `op`.
+  `dst_port`, `dst_ip_public`, `path`, `op`. `cmdline_regex` only sees the first
+  4096 chars of the command line; `rules_lint` rejects nested quantifiers and
+  obviously overlapping alternations to avoid catastrophic backtracking. Ingest
+  rejects any event string field over 16384 chars; the agent normalizer truncates
+  cmdline/exe/path to 8192 chars and sets schema 1.3 `process.truncated=true`.
 
 Detection runs automatically (FastAPI background task) for newly ingested events, and
 offline over stored events:

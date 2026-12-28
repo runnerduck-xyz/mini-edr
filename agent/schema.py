@@ -1,4 +1,4 @@
-"""Event schema of mini-edr: SPEC.md section 4, schema_version "1.2".
+"""Event schema of mini-edr: SPEC.md section 4, schema_version "1.3".
 
 One Event describes one thing that happened on one host at one moment.
 Exactly one of `process` / `net` / `file` / `auth` is filled, and `type` says which.
@@ -6,7 +6,9 @@ Do not change these field names without updating SPEC.md first.
 
 Schema 1.1 added the optional `source` on every event and
 `process.start_time_approx`. Schema 1.2 adds optional `process.preexisting` and
-`process.exe_sha256`. Older events ("1.0", "1.1") stay valid; new events are "1.2".
+`process.exe_sha256`. Schema 1.3 adds optional `process.truncated` (set when the
+agent truncated cmdline/exe/path to 8192 chars). Older events ("1.0", "1.1", "1.2")
+stay valid; new events are "1.3".
 
 Field values that the OS refuses to reveal (e.g. AccessDenied) are None, not "".
 That way a consumer can tell "unknown" apart from "empty".
@@ -21,10 +23,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-SCHEMA_VERSION = "1.2"
+from agent.normalizer import normalize_event
+
+SCHEMA_VERSION = "1.3"
 
 EventType = Literal["process_exec", "net_connect", "file_change", "auth"]
-SchemaVersion = Literal["1.0", "1.1", "1.2"]
+SchemaVersion = Literal["1.0", "1.1", "1.2", "1.3"]
 EventSource = Literal["psutil", "auditd"]
 FileOp = Literal["create", "modify", "delete", "rename"]
 Proto = Literal["tcp", "udp"]
@@ -54,6 +58,8 @@ class ProcessInfo(BaseModel):
     preexisting: bool = False
     # Schema 1.2: sha256 of the executable file, when readable and <= 100 MB.
     exe_sha256: str | None = None
+    # Schema 1.3: some process string field was truncated to 8192 chars.
+    truncated: bool = False
 
 
 class NetInfo(BaseModel):
@@ -191,7 +197,7 @@ def new_event(
     Sensors only supply the payload, e.g. new_event(host, "process_exec", process=info).
     `ts` lets the auditd sensor keep the timestamp auditd recorded; default is now.
     """
-    return Event(
+    event = Event(
         event_id=str(uuid.uuid4()),
         host=host,
         ts=ts if ts is not None else utc_now_iso(),
@@ -199,3 +205,4 @@ def new_event(
         source=source,
         **objects,
     )
+    return normalize_event(event)

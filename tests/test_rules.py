@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -11,10 +12,12 @@ import yaml
 
 from agent.schema import Event, make_process_key
 from backend.detection.rules import (
+    CMDLINE_REGEX_MAX_CHARS,
     RuleError,
     RuleDetector,
     load_rules,
     parse_rule,
+    predicate_matches,
     rule_matches,
 )
 from backend.detection.rules_lint import main as lint_main
@@ -178,3 +181,91 @@ def test_rules_lint_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     (bad_dir / "bad.yml").write_text("id: X\n", encoding="utf-8")
     assert lint_main(["--rules-dir", str(bad_dir)]) == 1
     assert "rule lint failed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"(a+)+$",
+        r"(a*)*b",
+        r"(?:x+)+y",
+        r"(a|a)+",
+        r"(a|aa)+",
+        r"(\d|\w)+",
+        r"(?:foo|foo)+",
+    ],
+)
+def test_unsafe_regexes_are_rejected_by_lint(pattern: str) -> None:
+    rule = {
+        "id": "R998",
+        "title": "evil regex",
+        "technique": "T1059",
+        "score": 0.5,
+        "match": {"cmdline_regex": pattern},
+    }
+    with pytest.raises(RuleError, match="unsafe regex"):
+        parse_rule(rule)
+
+
+def test_rules_lint_rejects_unsafe_regex(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bad_dir = tmp_path / "bad_regex"
+    bad_dir.mkdir()
+    (bad_dir / "bad.yml").write_text(
+        yaml.safe_dump(
+            {
+                "id": "R997",
+                "title": "nested",
+                "technique": "T1059",
+                "score": 0.5,
+                "match": {"cmdline_regex": r"(a+)+$"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert lint_main(["--rules-dir", str(bad_dir)]) == 1
+    assert "unsafe regex" in capsys.readouterr().err
+
+
+def test_cmdline_regex_only_sees_first_4096_chars_and_is_fast() -> None:
+    rule = parse_rule(
+        {
+            "id": "R996",
+            "title": "needle",
+            "technique": "T1059",
+            "score": 0.5,
+            "match": {"cmdline_regex": "NEEDLE"},
+        }
+    )
+    early = make_enriched(
+        {
+            "type": "process_exec",
+            "process": {
+                "pid": 1,
+                "ppid": 1,
+                "start_time": 1.0,
+                "exe": "/bin/sh",
+                "cmdline": "NEEDLE" + "x" * 5000,
+            },
+        }
+    )
+    late = make_enriched(
+        {
+            "type": "process_exec",
+            "process": {
+                "pid": 2,
+                "ppid": 1,
+                "start_time": 1.0,
+                "exe": "/bin/sh",
+                "cmdline": "x" * (CMDLINE_REGEX_MAX_CHARS + 10) + "NEEDLE",
+            },
+        }
+    )
+    assert rule_matches(rule, early)
+    assert not rule_matches(rule, late)
+
+    start = time.perf_counter()
+    # Direct call (bypassing parse_rule) must still refuse evil patterns and cap input.
+    assert not predicate_matches({"cmdline_regex": r"(a+)+b"}, {"cmdline": "a" * 200_000})
+    assert not predicate_matches({"cmdline_regex": r"^a.*z$"}, {"cmdline": "a" * 200_000})
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    assert elapsed_ms < 50

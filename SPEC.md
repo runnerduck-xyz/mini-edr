@@ -16,13 +16,17 @@ sensors -> normalizer -> Event -> sender -> backend /ingest -> storage -> enrich
 -> detection layers (each emits Signals) -> correlation (emits Incidents) -> policy -> response
 -> dashboard
 
-## 4. Event schema (schema_version "1.2"). DO NOT CHANGE WITHOUT ASKING.
+## 4. Event schema (schema_version "1.3"). DO NOT CHANGE WITHOUT ASKING.
 Schema 1.1 (M3): added optional `source` and `process.start_time_approx`.
 Schema 1.2 (M4/S4): added optional `process.preexisting` (default false) and
 `process.exe_sha256` (optional sha256 of the executable).
-The backend still accepts "1.0"/"1.1" events (missing fields take defaults).
+Schema 1.3 (F1.5): added optional `process.truncated` (default false). The agent
+normalizer truncates `cmdline`/`exe` (also parent exe/cmdline) and `file.path` to
+8192 chars and sets `process.truncated=true` when a process string was truncated.
+The backend still accepts "1.0"/"1.1"/"1.2" events (missing fields take defaults).
+Ingest rejects any event with a string field longer than 16384 chars.
 Common fields on every event:
-  schema_version: "1.2"            # "1.0"/"1.1" still accepted on ingest
+  schema_version: "1.3"            # "1.0"/"1.1"/"1.2" still accepted on ingest
   event_id: uuid4 string
   host: string
   ts: ISO-8601 UTC with milliseconds
@@ -30,7 +34,7 @@ Common fields on every event:
   source: "psutil" | "auditd" | null   # which sensor produced the event (optional)
 Exactly one of these objects is filled, matching type:
   process: {pid, ppid, start_time, start_time_approx, exe, cmdline, user, uid,
-            parent_exe, parent_cmdline, preexisting, exe_sha256}
+            parent_exe, parent_cmdline, preexisting, exe_sha256, truncated}
            # start_time_approx (default false): true when start_time is the exec
            # timestamp because /proc/<pid> was gone before auditd's event was read
   net:     {pid, process_start_time, src_ip, src_port, dst_ip, dst_port, proto, direction}
@@ -102,7 +106,9 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 - L2 rules: YAML in `rules/rules/*.yml` (`id`, `title`, `technique`, `score`,
   `match`, optional `not`). Predicate fields: type, exe, parent_exe, cmdline_regex,
   user, lineage_contains, dst_port, dst_ip_public, path, op. AND across fields, OR
-  inside a list, globs on string path-like fields.
+  inside a list, globs on string path-like fields. `cmdline_regex` is evaluated on
+  at most the first 4096 chars of cmdline; `rules_lint` rejects nested quantifiers
+  and obviously overlapping alternations (catastrophic-backtracking guards).
 - Signals are stored in `signals` (idempotent, deterministic signal_id).
   Ingest runs the pipeline in a FastAPI background task after storing newly inserted
   events; `python -m backend.detection.replay` runs it offline over stored events.

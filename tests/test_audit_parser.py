@@ -164,7 +164,7 @@ def test_build_event_maps_all_fields_and_uses_audit_timestamp() -> None:
     assert event is not None
     assert event.type == "process_exec"
     assert event.source == "auditd"
-    assert event.schema_version == "1.2"
+    assert event.schema_version == "1.3"
     assert event.host == "host-a"
     assert event.ts == audit_ts_to_iso(1766000000.123)
     assert event.ts.endswith("Z") and len(event.ts) == 24
