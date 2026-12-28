@@ -241,11 +241,16 @@ python -m ml.train --dataset <dataset-id> --model iforest
 python -m backend.detection.replay --host synthetic-host
 ```
 
-Training saves `models/<id>/` (gitignored) with `model.joblib` or `model.pt`,
-`metadata.json` (data id, features, params, metrics, sha256, date, and runtime
-info: `device`, `torch_version`, `torch_cuda_version`, `cuda_available`), and
-registers the model in `data/registry.json`; rerun
+Training saves `models/<id>/` (gitignored) with `model.joblib` or
+`model.pt` + `config.json`, `metadata.json` (data id, features, params, metrics,
+sha256, date, and runtime info: `device`, `torch_version`, `torch_cuda_version`,
+`cuda_available`), and registers the model in `data/registry.json`; rerun
 `python scripts/update_history_registry.py` to refresh the HISTORY registry tables.
+Loading verifies the artifact sha256 against the registry file (not only
+`metadata.json`), refuses group/world-writable model files, and loads sequence models
+with `torch.load(..., weights_only=True)` from a tensor state_dict + JSON config.
+Isolation Forest `.joblib` is pickle-based (joblib) and can execute code on load, so
+`models_dir` must be a trusted, non-shared location.
 
 **How to test.**
 

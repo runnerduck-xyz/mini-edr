@@ -30,9 +30,13 @@ class MLDetector(Detector):
         models_dir: str | Path | None = None,
         stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
         verify_sha256: bool = True,
+        registry_path: str | Path | None = None,
     ) -> None:
         self.bundle, self.metadata = load_model(
-            model_spec, models_dir=models_dir, verify_sha256=verify_sha256
+            model_spec,
+            models_dir=models_dir,
+            verify_sha256=verify_sha256,
+            registry_path=registry_path,
         )
         self.model_id = self.bundle.model_id
         self.kind = "iforest" if isinstance(self.bundle, IForestModel) else "seq"

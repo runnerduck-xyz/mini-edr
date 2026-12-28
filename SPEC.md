@@ -171,6 +171,11 @@ uses `resolve_process(host, pid, ts)` during enrichment.
   the model in `data/registry.json`. Synthetic training also prints benign vs attack
   signal rate per 1000 events at the configured threshold. Dataset inputs need an
   existing export; labels are used only when present (synthetic).
+- Model artifacts: sequence models store a tensor state_dict (`model.pt`, loaded with
+  `torch.load(..., weights_only=True)`) plus `config.json`; Isolation Forest uses
+  `model.joblib` (joblib/pickle-based, so `models_dir` is a trusted location). Load
+  verifies sha256 against the registry file as well as `metadata.json` and refuses
+  symlinked or group/world-writable model files.
 - `MLDetector` implements `Detector` (layer `ml`) and loads `ml_model` from config
   under `models_dir`; empty `ml_model` disables the layer. Signals are emitted only
   when calibrated score >= `ml_signal_min_score` (default 0.995; old config key

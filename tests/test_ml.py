@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
+import torch
 
 from agent.config import load_config
 from agent.schema import new_event
@@ -23,7 +26,13 @@ from ml.benchmark import benchmark_sequence_device
 from ml.calibration import ECDFCalibrator
 from ml.export_dataset import export_dataset
 from ml.features import EXEC_FEATURE_NAMES, enrich_events_in_memory
-from ml.models import IForestModel, SequenceModelBundle, load_model, sha256_file
+from ml.models import (
+    IForestModel,
+    SequenceModelBundle,
+    load_model,
+    save_sequence_bundle,
+    sha256_file,
+)
 from ml.seq import build_vocab, encode_tokens, resolve_device
 from ml.train import split_by_process_tree, train_model
 
@@ -348,6 +357,7 @@ def test_default_config_benign_stream_has_no_ml_only_incidents_and_attack_corrob
                 **config,
                 "ml_model": model_id,
                 "models_dir": str(models_dir),
+                "registry_path": str(trained["registry"]),
                 "db_path": str(db_file),
             }
             run_detection(events_only(items), db_path=db_file, config=cfg)
@@ -471,3 +481,81 @@ def test_cpu_requirements_is_documented_fallback() -> None:
         ignored = ("--extra-index-url", "torch==", "#")
         return [ln for ln in lines if ln and not ln.startswith(ignored)]
     assert common(cuda_lines) == common(cpu_lines)
+
+
+def test_sequence_model_artifact_is_state_dict_plus_json_config(
+    trained: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    models_dir: Path = trained["models_dir"]
+    directory = models_dir / "seq-t"
+    artifact = directory / "model.pt"
+    config = json.loads((directory / "config.json").read_text())
+    assert config["kind"] == "seq"
+    assert config["model_config"]["vocab_size"] == len(config["vocab"])
+    state = torch.load(artifact, map_location="cpu", weights_only=True)
+    assert isinstance(state, dict) and state
+    assert all(isinstance(value, torch.Tensor) for value in state.values())
+
+    seen: dict[str, Any] = {}
+    original = torch.load
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(torch, "load", spy)
+    bundle, _ = load_model("seq-t", models_dir=models_dir)
+    assert isinstance(bundle, SequenceModelBundle)
+    assert seen.get("weights_only") is True
+
+
+def _copy_trained(trained: dict[str, Any], tmp_path: Path, model_id: str) -> tuple[Path, Path]:
+    models_dir = tmp_path / "models"
+    shutil.copytree(Path(trained["models_dir"]) / model_id, models_dir / model_id)
+    registry = tmp_path / "registry.json"
+    shutil.copy2(trained["registry"], registry)
+    return models_dir, registry
+
+
+@pytest.mark.parametrize("model_id", ["iforest-t", "seq-t"])
+def test_load_model_refuses_tampered_artifact_and_registry_mismatch(
+    trained: dict[str, Any], tmp_path: Path, model_id: str
+) -> None:
+    models_dir, registry = _copy_trained(trained, tmp_path, model_id)
+    directory = models_dir / model_id
+    metadata = json.loads((directory / "metadata.json").read_text())
+    artifact = directory / metadata["artifact"]
+
+    tampered = bytearray(artifact.read_bytes())
+    tampered[-1] ^= 0xFF
+    artifact.write_bytes(bytes(tampered))
+    os.chmod(artifact, 0o644)
+    with pytest.raises(ValueError, match="sha256 mismatch"):
+        load_model(model_id, models_dir=models_dir, registry_path=registry)
+
+    # Even if metadata.json is tampered to match the new file, the registry catches it.
+    new_sha = sha256_file(artifact)
+    metadata["sha256"] = new_sha
+    (directory / "metadata.json").write_text(json.dumps(metadata))
+    os.chmod(directory / "metadata.json", 0o644)
+    with pytest.raises(ValueError, match="registry"):
+        load_model(model_id, models_dir=models_dir, registry_path=registry)
+
+
+@pytest.mark.parametrize("model_id", ["iforest-t", "seq-t"])
+def test_load_model_refuses_group_or_world_writable_files(
+    trained: dict[str, Any], tmp_path: Path, model_id: str
+) -> None:
+    models_dir, registry = _copy_trained(trained, tmp_path, model_id)
+    directory = models_dir / model_id
+    metadata = json.loads((directory / "metadata.json").read_text())
+    artifact = directory / metadata["artifact"]
+    for mode in (0o664, 0o646):
+        os.chmod(artifact, mode)
+        with pytest.raises(ValueError, match="group/world-writable"):
+            load_model(model_id, models_dir=models_dir, registry_path=registry)
+    os.chmod(artifact, 0o644)
+
+    os.chmod(directory / "metadata.json", 0o666)
+    with pytest.raises(ValueError, match="group/world-writable"):
+        load_model(model_id, models_dir=models_dir, registry_path=registry)

@@ -27,7 +27,7 @@ from backend.storage import db
 # Stateful chain matchers keyed by database + config; live ingest batches share one.
 _chain_matchers: dict[tuple[str, str, tuple[str, ...]], ChainDetector] = {}
 # Stateful ML detectors (sequence windows) keyed similarly so streaming state persists.
-_ml_detectors: dict[tuple[str, str, str, float, tuple[str, ...]], MLDetector] = {}
+_ml_detectors: dict[tuple[str, str, str, float, tuple[str, ...], str], MLDetector] = {}
 
 
 @lru_cache(maxsize=8)
@@ -73,6 +73,7 @@ def create_ml_detector(config: dict[str, Any] | None = None) -> MLDetector | Non
         threshold=float(cfg.get("ml_signal_min_score", 0.995)),
         models_dir=cfg.get("models_dir", "models"),
         stop_set=tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET)),
+        registry_path=cfg.get("registry_path"),
     )
 
 
@@ -87,8 +88,9 @@ def get_ml_detector(
     models_dir = str(cfg.get("models_dir", "models"))
     threshold = float(cfg.get("ml_signal_min_score", 0.995))
     stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
+    registry_path = str(cfg.get("registry_path") or "")
     resolved_db = str(db.resolve_db_path(db_path))
-    key = (resolved_db, model_spec, models_dir, threshold, stop_set)
+    key = (resolved_db, model_spec, models_dir, threshold, stop_set, registry_path)
     detector = _ml_detectors.get(key)
     if detector is None:
         detector = create_ml_detector(cfg)
