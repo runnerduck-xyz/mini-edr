@@ -165,7 +165,9 @@ API endpoints (all need `X-API-Key`):
   pip list, `sudo -n true`) inside a sandbox work dir with human-like random timing,
   work sessions and idle periods. It logs a `start` and `end` record (with timestamps,
   profile, counts, stop reason) to `data/benign_runs.jsonl`. Stop it with the stop file
-  `data/benign.stop`, Ctrl+C, or `--duration`.
+  `data/benign.stop`, Ctrl+C, or `--duration`. The curl health URL and local web
+  target come from `config.yaml` (`backend_url`, `benign_web_target`) or the
+  `--backend-url` / `--web-target` flags (nothing hard-coded in the script).
 - `eval/simulator.py` generates **synthetic** labeled event streams (benign sessions
   for the three profiles + attack-like sessions covering the starter rules/chains).
   Given the same seed it produces exactly the same events, including event ids. It is

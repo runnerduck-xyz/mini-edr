@@ -80,6 +80,7 @@ DEFAULTS: dict[str, Any] = {
     "datasets_dir": "data/datasets",
     "registry_path": "data/registry.json",
     "benign_log_path": "data/benign_runs.jsonl",
+    "benign_web_target": "http://localhost/",
     "models_dir": "models",
     # S9: ML layer. Empty ml_model disables ML detection; set to a model id under
     # models_dir (or an absolute path) to enable it.

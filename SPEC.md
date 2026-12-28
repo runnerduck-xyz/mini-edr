@@ -138,7 +138,8 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 ## 15. Data tooling (S8)
 - `scripts/benign_activity.py`: safe profiles office-user/developer/admin, sandbox work
   dir under `/tmp/edr_sandbox`, random timing/sessions/idle, stop-file, logs start/end
-  records to `data/benign_runs.jsonl`.
+  records to `data/benign_runs.jsonl`; curl backend/health and local web target come
+  from config (`backend_url`, `benign_web_target`) or `--backend-url`/`--web-target`.
 - `eval/simulator.py`: SYNTHETIC seedable labeled streams (benign profiles + attack
   scenarios) as schema Events; deterministic event ids for a given seed.
 - `python -m ml.export_dataset --host H --since A --until B --id NAME` writes

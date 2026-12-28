@@ -61,6 +61,8 @@ tree_stop_set: ["systemd", "init", "sshd", "login", "gdm*", "lightdm", "sddm", "
 datasets_dir: "data/datasets"
 registry_path: "data/registry.json"
 benign_log_path: "data/benign_runs.jsonl"
+# Local web page fetched by the benign "curl localhost" activity (override with --web-target).
+benign_web_target: "http://localhost/"
 
 # S9: trained ML models (saved under models/<id>/, gitignored) and the active model.
 # Leave ml_model empty to disable the ML layer; set it to a model id such as

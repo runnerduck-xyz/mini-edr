@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 import random
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from scripts import benign_activity
 from scripts.benign_activity import (
     PROFILES,
     ActivitySettings,
     commands_for_profile,
+    default_targets,
     run_activity,
 )
 
@@ -109,3 +112,60 @@ def test_run_activity_dry_run_does_not_call_runner(tmp_path: Path) -> None:
 def test_unknown_profile_raises(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         run_activity(ActivitySettings(profile="attacker", log_file=tmp_path / "l", stop_file=tmp_path / "s"))
+
+
+def test_commands_use_configured_or_flagged_urls_not_hardcoded() -> None:
+    source = Path(benign_activity.__file__).read_text(encoding="utf-8")
+    assert "127.0.0.1:8000" not in source
+
+    cmds = commands_for_profile(
+        "developer",
+        Path("/tmp/work"),
+        random.Random(0),
+        backend_url="http://10.0.0.5:9000/",
+        web_target="http://10.0.0.5:8080/portal",
+    )
+    argv_text = " ".join(" ".join(argv) for _, argv in cmds)
+    assert "http://10.0.0.5:9000/health" in argv_text
+    assert "http://10.0.0.5:8080/portal" in argv_text
+    assert "127.0.0.1" not in argv_text
+
+    backend, web = default_targets()
+    assert backend.startswith("http") and web.startswith("http")
+
+
+def test_main_flags_override_config_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_run(settings: ActivitySettings) -> dict[str, Any]:
+        captured["settings"] = settings
+        return {
+            "profile": settings.profile,
+            "stop_reason": "duration",
+            "executed": 0,
+            "planned": 0,
+            "failures": 0,
+        }
+
+    monkeypatch.setattr(benign_activity, "run_activity", fake_run)
+    rc = benign_activity.main(
+        [
+            "--dry-run",
+            "--stop-file",
+            str(tmp_path / "stop"),
+            "--log-file",
+            str(tmp_path / "log.jsonl"),
+            "--sandbox-dir",
+            str(tmp_path / "sandbox"),
+            "--backend-url",
+            "http://192.0.2.10:9999/",
+            "--web-target",
+            "http://192.0.2.10:8080/ui",
+        ]
+    )
+    assert rc == 0
+    settings = captured["settings"]
+    assert settings.backend_url == "http://192.0.2.10:9999/"
+    assert settings.web_target == "http://192.0.2.10:8080/ui"

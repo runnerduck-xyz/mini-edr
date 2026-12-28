@@ -37,16 +37,36 @@ from agent.config import load_config  # noqa: E402
 
 PROFILES = ("office-user", "developer", "admin")
 DEFAULT_SANDBOX = "/tmp/edr_sandbox"
+DEFAULT_WEB_TARGET = "http://localhost/"
 
 
 def _which(name: str) -> str:
     return shutil.which(name) or name
 
 
+def default_targets() -> tuple[str, str]:
+    """Backend and local web target from config.yaml."""
+    config = load_config()
+    return (
+        str(config["backend_url"]).rstrip("/"),
+        str(config.get("benign_web_target", DEFAULT_WEB_TARGET)),
+    )
+
+
 def commands_for_profile(
-    profile: str, workdir: Path, rng: random.Random
+    profile: str,
+    workdir: Path,
+    rng: random.Random,
+    *,
+    backend_url: str | None = None,
+    web_target: str | None = None,
 ) -> list[tuple[str, list[str]]]:
     """Return safe (label, argv) commands for one profile."""
+    if backend_url is None or web_target is None:
+        config_backend, config_web = default_targets()
+        backend_url = backend_url or config_backend
+        web_target = web_target or config_web
+    health_url = f"{backend_url.rstrip('/')}/health"
     python = _which("python3")
     if profile == "office-user":
         return [
@@ -55,7 +75,7 @@ def commands_for_profile(
             ("df", ["df", "-h"]),
             ("git", ["git", "status"]),
             ("python", [python, "-c", f"print('hello {rng.randint(1, 999)}')"]),
-            ("curl-health", ["curl", "-s", "--max-time", "2", "http://127.0.0.1:8000/health"]),
+            ("curl-health", ["curl", "-s", "--max-time", "2", health_url]),
         ]
     if profile == "developer":
         hello = workdir / "hello.c"
@@ -63,8 +83,8 @@ def commands_for_profile(
             ("git", ["git", "status"]),
             ("git-log", ["git", "log", "-n", "3"]),
             ("python", [python, "-c", f"print(sum(range({rng.randint(5, 50)})))"]),
-            ("curl-health", ["curl", "-s", "--max-time", "2", "http://127.0.0.1:8000/health"]),
-            ("curl-localhost", ["curl", "-s", "--max-time", "2", "http://127.0.0.1/"]),
+            ("curl-health", ["curl", "-s", "--max-time", "2", health_url]),
+            ("curl-localhost", ["curl", "-s", "--max-time", "2", web_target]),
             ("gcc", ["gcc", str(hello), "-o", str(workdir / "hello")]),
             ("tar", ["tar", "-czf", str(workdir / "archive.tgz"), str(hello)]),
             ("gzip", ["gzip", "-k", "-f", str(hello)]),
@@ -116,6 +136,18 @@ class ActivitySettings:
     seed: int | None = None
     dry_run: bool = False
     time_scale: float = 1.0
+    backend_url: str = ""
+    web_target: str = ""
+
+
+def resolve_targets(settings: ActivitySettings) -> tuple[str, str]:
+    if settings.backend_url and settings.web_target:
+        return settings.backend_url, settings.web_target
+    config_backend, config_web = default_targets()
+    return (
+        settings.backend_url or config_backend,
+        settings.web_target or config_web,
+    )
 
 
 def _append_log(path: Path, record: dict[str, Any]) -> None:
@@ -137,6 +169,7 @@ def run_activity(
     rng = random.Random(settings.seed)
     if settings.profile not in PROFILES:
         raise ValueError(f"unknown profile {settings.profile!r}")
+    backend_url, web_target = resolve_targets(settings)
 
     from datetime import datetime, timezone
 
@@ -202,7 +235,13 @@ def run_activity(
                 stop_reason = "duration"
                 break
 
-            commands = commands_for_profile(settings.profile, workdir, rng)
+            commands = commands_for_profile(
+                settings.profile,
+                workdir,
+                rng,
+                backend_url=backend_url,
+                web_target=web_target,
+            )
             session_len = rng.randint(2, min(6, len(commands)))
             for _ in range(session_len):
                 if stop_file.exists():
@@ -268,6 +307,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--stop-file", type=Path, default=None)
     parser.add_argument("--log-file", type=Path, default=None)
     parser.add_argument("--sandbox-dir", type=Path, default=Path(DEFAULT_SANDBOX))
+    parser.add_argument(
+        "--backend-url",
+        default=None,
+        help="backend base URL for the curl health check (default: config.yaml backend_url)",
+    )
+    parser.add_argument(
+        "--web-target",
+        default=None,
+        help="local web URL for the curl activity (default: config.yaml benign_web_target)",
+    )
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", help="print commands, do not run them")
     parser.add_argument(
@@ -288,6 +337,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=args.seed,
         dry_run=args.dry_run,
         time_scale=max(0.0, args.time_scale),
+        backend_url=args.backend_url
+        or str(config.get("backend_url", "")),
+        web_target=args.web_target
+        or str(config.get("benign_web_target", DEFAULT_WEB_TARGET)),
     )
     end = run_activity(settings)
     print(
