@@ -10,13 +10,12 @@ from __future__ import annotations
 
 from collections import deque
 from pathlib import Path
-from typing import Any
 
 from backend.correlation.tree import DEFAULT_STOP_SET, tree_root_for_enriched
 from backend.detection.base import Detector, Signal, make_signal, signal_process_key
 from backend.enrichment.processes import EnrichedEvent
 from ml.features import token_for_enriched
-from ml.models import IForestModel, SequenceModelBundle, load_model
+from ml.models import IForestModel, load_model
 
 
 class MLDetector(Detector):

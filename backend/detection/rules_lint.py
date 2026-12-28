@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 
 from agent.config import load_config
-from backend.detection.regex_safety import unsafe_regex_reason
 from backend.detection.rules import RuleError, load_rules
 
 

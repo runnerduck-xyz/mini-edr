@@ -5,11 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
-from agent.schema import Event, make_process_key, new_event
+from agent.schema import make_process_key, new_event
 from backend.correlation.tree import tree_root_from_chain, tree_root_for_enriched
-from backend.detection.chains import Chain, ChainDetector, parse_chain
+from backend.detection.chains import ChainDetector, parse_chain
 from backend.detection.rules import RuleError
 from backend.enrichment.processes import EnrichedEvent
 

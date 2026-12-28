@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from agent.schema import Event, utc_now_iso
+from agent.schema import Event
 
 SYNTHETIC_HOST = "synthetic-host"
 DEFAULT_START = "2026-01-05T09:00:00.000Z"

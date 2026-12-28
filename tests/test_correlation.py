@@ -232,7 +232,7 @@ def test_incident_api_detail_lineage_and_auth(db_path: Path) -> None:
         },
     )
     db.insert_events([proc, bash], db_path)
-    key = f"h1:200:2000.000"
+    key = "h1:200:2000.000"
     signal = sig(score=0.9, process_key=key, ts="2026-12-14T15:00:02.000Z")
     insert_signals([signal], tree_roots={signal.signal_id: key}, db_path=db_path)
     incident_id = engine.correlate_signals([signal], {signal.signal_id: key}, db_path=db_path)[0]

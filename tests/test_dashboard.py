@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import json
 from datetime import datetime, timezone
-from typing import Any
 from urllib.parse import unquote
 
 import httpx

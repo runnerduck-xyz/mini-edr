@@ -12,7 +12,8 @@ and a policy decides log / alert / respond. Built for the Advanced Network Archi
 - Config in config.yaml, never hard-coded.
 - Tests: pytest with `addopts = "-ra"` (prints summary); `pytest -W
   error::ResourceWarning` must stay warning-free (sensors close file handles,
-  SQLite connections close explicitly/through `connect_db`).
+  SQLite connections close explicitly/through `connect_db`). Lint: `ruff check .`
+  with a minimal rule set (`E4`, `E7`, `E9`, `F`, target py311, notebooks excluded).
 
 ## 3. Data flow
 sensors -> normalizer -> Event -> sender -> backend /ingest -> storage -> enrichment

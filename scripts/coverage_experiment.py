@@ -34,9 +34,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from agent.config import load_config
-from agent.sensors.auditd_sensor import AuditdProcessSensor
-from agent.sensors.process_sensor import ProcessSensor
+from agent.config import load_config  # noqa: E402
+from agent.sensors.auditd_sensor import AuditdProcessSensor  # noqa: E402
+from agent.sensors.process_sensor import ProcessSensor  # noqa: E402
 
 OUT_DIR = REPO_ROOT / "data" / "m3_coverage"
 TOTAL_COMMANDS = 150

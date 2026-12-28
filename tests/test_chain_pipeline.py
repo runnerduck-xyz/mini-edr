@@ -10,7 +10,6 @@ from agent.schema import new_event
 from backend.api.main import app
 from backend.correlation import engine
 from backend.detection.pipeline import clear_detector_cache
-from backend.detection.replay import replay
 from backend.detection.store import query_signals
 
 HEADERS = {"X-API-Key": "test-key"}

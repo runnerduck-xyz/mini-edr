@@ -7,7 +7,7 @@ The YAML file is optional and may contain any subset of `exe_globs`, `users` and
 from __future__ import annotations
 
 import fnmatch
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 

@@ -446,3 +446,7 @@ resources expose `close()` (e.g. `AuditdProcessSensor` closes its audit log hand
 supports `with`), and every SQLite connection is closed explicitly or through the
 `connect_db` context manager. Run `pytest -W error::ResourceWarning` to verify the
 suite leaks no file handles or database connections.
+
+Formatting is left untouched: ruff runs a minimal rule set (`E4`, `E7`, `E9`, `F`;
+target py311, notebooks excluded) configured under `[tool.ruff]` in `pyproject.toml`.
+Check the code with `ruff check .` (pinned in `requirements.txt`).

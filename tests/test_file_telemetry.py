@@ -4,10 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 from pathlib import Path
-
-import pytest
 
 from agent.config import DEFAULT_FILE_WATCH, load_config
 from agent.sensors.audit_parser import (

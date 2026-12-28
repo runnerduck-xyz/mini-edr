@@ -93,7 +93,7 @@ def test_ioc_domain_boundary_and_no_false_positives(tmp_path: Path) -> None:
 
 def test_ioc_uses_enriched_process_hash_for_net_event(tmp_path: Path) -> None:
     from agent.schema import make_process_key
-    from backend.enrichment.processes import EnrichedEvent, enrich_event
+    from backend.enrichment.processes import EnrichedEvent
 
     detector = IOCDetector(_ioc_dir(tmp_path))
     proc = _process_event(cmdline="/tmp/loader", sha256="a" * 64, pid=77)

@@ -30,7 +30,6 @@ from ml.models import (
     IForestModel,
     SequenceModelBundle,
     load_model,
-    save_sequence_bundle,
     sha256_file,
 )
 from ml.seq import build_vocab, encode_tokens, resolve_device

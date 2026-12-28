@@ -47,6 +47,7 @@ Interactive API docs: <http://127.0.0.1:8000/docs>
 ## Run the tests
 
 ```bash
+ruff check .                        # minimal lint rules configured in pyproject.toml
 pytest                              # -ra summary is configured in pyproject.toml
 pytest -W error::ResourceWarning    # fails on unclosed file/sqlite resources
 ```

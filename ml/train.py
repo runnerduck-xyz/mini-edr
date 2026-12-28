@@ -40,7 +40,6 @@ from ml.features import (
 from ml.models import (
     save_iforest_bundle,
     save_sequence_bundle,
-    sha256_file,
     write_metadata,
 )
 from ml.seq import (
@@ -212,8 +211,8 @@ def evaluate_scores(
         y_true = [1 if label == "attack" else 0 for label in labels]
         if len(set(y_true)) == 2:
             metrics["roc_auc"] = round(float(roc_auc_score(y_true, scores)), 4)
-        tp = sum(1 for s, l in scored if l == "attack" and s >= threshold)
-        fp = sum(1 for s, l in scored if l == "benign" and s >= threshold)
+        tp = sum(1 for score, label in scored if label == "attack" and score >= threshold)
+        fp = sum(1 for score, label in scored if label == "benign" and score >= threshold)
         metrics["precision"] = round(tp / (tp + fp), 4) if (tp + fp) else 0.0
     return metrics
 
