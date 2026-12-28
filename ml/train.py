@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -24,7 +25,7 @@ from sklearn.ensemble import IsolationForest
 
 from agent.config import load_config
 from agent.schema import Event
-from backend.correlation.tree import DEFAULT_STOP_SET
+from backend.correlation.tree import DEFAULT_STOP_SET, tree_root_for_enriched
 from backend.enrichment.processes import EnrichedEvent
 from eval.simulator import generate_labeled_events
 from ml.calibration import ECDFCalibrator
@@ -51,8 +52,10 @@ from ml.seq import (
     train_sequence_model,
 )
 
-DEFAULT_THRESHOLD = 0.9
-TEST_FRACTION_NOTE = "70% train / 15% benign calibration / last 15% + attacks test"
+DEFAULT_THRESHOLD = 0.995
+TEST_FRACTION_NOTE = "70% train / 15% benign validation / last 15% + attacks test (split by process tree)"
+ALERT_THRESHOLDS = (0.9, 0.99, 0.995, 0.999)
+TARGET_BENIGN_ALERT_RATE = 0.005
 
 
 def _now_iso() -> str:
@@ -70,17 +73,72 @@ def runtime_metadata(device: str) -> dict[str, Any]:
 
 
 def _split_three(items: list[Any]) -> tuple[list[Any], list[Any], list[Any]]:
-    """Chronological 70/15/15 split that always keeps train and calibration non-empty."""
+    """Chronological 70/15/15 split without reusing an item across splits."""
     n = len(items)
     if n == 0:
         return [], [], []
     if n == 1:
-        return items, items, []
+        return items, [], []
     if n == 2:
-        return items[:1], items[1:], items[1:]
+        return items[:1], items[1:], []
     train_end = min(max(1, int(n * 0.7)), n - 2)
     calib_end = min(max(train_end + 1, int(n * 0.85)), n - 1)
     return items[:train_end], items[train_end:calib_end], items[calib_end:]
+
+
+def split_by_process_tree(
+    items: list[EnrichedEvent],
+    stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
+) -> tuple[list[EnrichedEvent], list[EnrichedEvent], list[EnrichedEvent]]:
+    """Split benign events by process tree so no session leaks across splits.
+
+    Events in the same (host, tree_root) share a session/shell; splitting whole trees
+    (ordered by first event time) keeps train/validation/test disjoint.
+    """
+    ordered = sorted(items, key=lambda item: item.event.ts)
+    groups: dict[tuple[str, str], list[EnrichedEvent]] = {}
+    for item in ordered:
+        root = tree_root_for_enriched(item, stop_set)
+        groups.setdefault((item.event.host, root), []).append(item)
+    grouped = list(groups.values())
+    train_groups, calib_groups, test_groups = _split_three(grouped)
+
+    def flatten(bucket: list[list[EnrichedEvent]]) -> list[EnrichedEvent]:
+        return [item for group in bucket for item in group]
+
+    return flatten(train_groups), flatten(calib_groups), flatten(test_groups)
+
+
+def _benign_alert_rates(benign_scores: list[float]) -> dict[str, float | None]:
+    """Benign alert rate at the fixed candidate thresholds."""
+    if not benign_scores:
+        return {f"{threshold:g}": None for threshold in ALERT_THRESHOLDS}
+    return {
+        f"{threshold:g}": round(
+            sum(1 for score in benign_scores if score >= threshold)
+            / len(benign_scores),
+            4,
+        )
+        for threshold in ALERT_THRESHOLDS
+    }
+
+
+def _recommended_threshold(benign_scores: list[float]) -> float | None:
+    """Lowest threshold whose held-out benign alert rate is <= 0.5%.
+
+    Detector alerts are `score >= threshold`, so the threshold must be strictly
+    above the highest score we allow to alert. Rounded up to 4 decimals.
+    """
+    if not benign_scores:
+        return None
+    allowed = int(math.floor(TARGET_BENIGN_ALERT_RATE * len(benign_scores)))
+    ordered = sorted(benign_scores, reverse=True)
+    if allowed >= len(ordered):
+        return 0.0
+    cutoff = ordered[allowed]
+    # Smallest 4-decimal threshold strictly greater than cutoff.
+    candidate = (math.floor(cutoff * 10000.0) + 1.0) / 10000.0
+    return round(min(1.0, candidate), 4)
 
 
 def load_training_data(
@@ -130,18 +188,25 @@ def evaluate_scores(
     labels = [label for _, label in scored]
     benign = [score for score, label in scored if label == "benign"]
     attacks = [score for score, label in scored if label == "attack"]
+    benign_alerts = sum(1 for score in benign if score >= threshold)
     metrics: dict[str, Any] = {
         "n_scored": len(scored),
         "threshold": threshold,
-        "benign_alert_rate": round(
-            sum(1 for score in benign if score >= threshold) / len(benign), 4
-        )
+        "benign_alert_rate": round(benign_alerts / len(benign), 4)
         if benign
         else None,
+        "benign_alert_rates": _benign_alert_rates(benign),
     }
+    metrics["recommended_threshold"] = _recommended_threshold(benign)
+    if benign:
+        metrics["benign_signal_rate_per_1000"] = round(
+            1000.0 * benign_alerts / len(benign), 3
+        )
     if attacks:
-        metrics["attack_recall"] = round(
-            sum(1 for score in attacks if score >= threshold) / len(attacks), 4
+        attack_alerts = sum(1 for score in attacks if score >= threshold)
+        metrics["attack_recall"] = round(attack_alerts / len(attacks), 4)
+        metrics["attack_signal_rate_per_1000"] = round(
+            1000.0 * attack_alerts / len(attacks), 3
         )
     if benign and attacks:
         y_true = [1 if label == "attack" else 0 for label in labels]
@@ -173,12 +238,16 @@ def train_iforest(
         [e for e in execs if labels.get(e.event.event_id, "benign") == "benign"],
         key=lambda item: item.event.ts,
     )
-    train_events, calib_events, test_benign = _split_three(benign_execs)
+    train_events, calib_events, test_benign = split_by_process_tree(
+        benign_execs, stop_set
+    )
     test_events = test_benign + [
         e for e in execs if labels.get(e.event.event_id) == "attack"
     ]
     if len(train_events) < 2:
         raise ValueError("need at least two benign process_exec events to train")
+    if not calib_events:
+        raise ValueError("need at least two benign process trees for calibration")
 
     stats = FeatureStats.from_enriched(train_events)
     matrix = np.asarray(
@@ -196,9 +265,7 @@ def train_iforest(
         features = np.asarray([extract_exec_features(event, stats)], dtype=float)
         return float(-sklearn_model.score_samples(features)[0])
 
-    calib_raw = [raw_of(event) for event in calib_events] or [
-        raw_of(event) for event in train_events
-    ]
+    calib_raw = [raw_of(event) for event in calib_events]
     calibrator = ECDFCalibrator(calib_raw)
 
     scored: list[tuple[float, str]] = []
@@ -243,6 +310,8 @@ def train_iforest(
             "calibration_method": "benign-validation ECDF",
         },
         "metrics": metrics,
+        "benign_alert_rates": metrics["benign_alert_rates"],
+        "recommended_threshold": metrics["recommended_threshold"],
         "threshold": threshold,
         "artifact": artifact.name,
         "sha256": digest,
@@ -276,7 +345,7 @@ def train_seq(
         [e for e in enriched if labels.get(e.event.event_id, "benign") == "benign"],
         key=lambda item: item.event.ts,
     )
-    train_events, calib_events, test_benign = _split_three(benign)
+    train_events, calib_events, test_benign = split_by_process_tree(benign, stop_set)
     attack_events = [
         e for e in enriched if labels.get(e.event.event_id) == "attack"
     ]
@@ -308,7 +377,7 @@ def train_seq(
 
     calib_sequences = [tokens for tokens, _ in sequences_for(calib_events) if len(tokens) >= 2]
     if not calib_sequences:
-        calib_sequences = train_sequences
+        raise ValueError("need at least two benign process trees for calibration")
     calib_raw = iter_sequence_raw_scores(
         model, vocab, calib_sequences, window=window, span=span
     )
@@ -363,6 +432,8 @@ def train_seq(
         "vocab_size": len(vocab),
         "params": {**params, "span": span, "vocab_size": len(vocab)},
         "metrics": metrics,
+        "benign_alert_rates": metrics["benign_alert_rates"],
+        "recommended_threshold": metrics["recommended_threshold"],
         "threshold": threshold,
         "artifact": artifact.name,
         "sha256": digest,
@@ -504,6 +575,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"trained {metadata['id']} ({metadata['algorithm']}) on {metadata['data_id']}: "
         f"sha256={metadata['sha256']} metrics={json.dumps(metadata['metrics'], sort_keys=True)}"
     )
+    if metadata.get("synthetic"):
+        metrics = metadata["metrics"]
+        print(
+            "synthetic signal rate per 1000 events "
+            f"@ threshold {metadata['threshold']}: "
+            f"benign={metrics.get('benign_signal_rate_per_1000')} "
+            f"attack={metrics.get('attack_signal_rate_per_1000')}"
+        )
     return 0
 
 

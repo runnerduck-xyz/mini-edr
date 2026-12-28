@@ -128,7 +128,10 @@ non-interactive parent (`C003`).
 **Correlation** takes every signal and groups them per `(host, tree root)` in a 5-minute
 sliding window. Risk is a noisy-OR of each signal's `score * layer_weight` (IOC 1.0,
 chain 1.0, rule 0.9, ML 0.6), capped at 1.0. An incident opens when risk >= 0.7 or at
-least two distinct layers fire; a lone ML layer with scores below 0.9 is suppressed.
+least two distinct layers fire. A lone ML layer never raises an incident by default
+(`ml_can_raise_incident_alone: false`); ML still contributes risk (weight 0.6) and
+supports incidents when rules/chains/IOC fire too. Setting
+`ml_can_raise_incident_alone: true` restores the lone-ML >= 0.9 exception.
 New signals extend the same incident instead of creating another. Incidents are
 `open`, become `contained` when response acts, and `closed` after 10 idle minutes.
 
@@ -205,12 +208,17 @@ traceable without committing data.
 - **Calibration** turns raw anomaly values into [0,1] with the empirical CDF of a
   held-out benign validation split: score 0.95 means more anomalous than 95% of
   benign validation events. Higher raw anomaly always gives an equal or higher score.
+  Benign events are split 70/15/15 **by process tree** (session), so the same tree
+  never appears in both training and validation/test.
 - **MLDetector** loads the configured active model (`ml_model` in `config.yaml`,
   under `models_dir`) and emits signals with layer `ml`, `rule_id=ML-iforest` or
-  `ML-seq`, only when the calibrated score >= `ml_threshold` (default 0.9).
-  Leave `ml_model: ""` to keep the ML layer disabled. The pipeline runs it with
-  every ingest/replay; correlation treats a lone ML signal as incident-worthy only
-  at score >= 0.9.
+  `ML-seq`, only when the calibrated score >= `ml_signal_min_score` (default
+  0.995). Leave `ml_model: ""` to keep the ML layer disabled. The pipeline runs it
+  with every ingest/replay; by default a lone ML signal never raises an incident
+  (`ml_can_raise_incident_alone: false`), it only adds risk when another layer
+  fires. Metadata records benign alert rates at 0.9/0.99/0.995/0.999 and a
+  recommended threshold (lowest with <= 0.5% benign alerts); synthetic training
+  prints benign vs attack signal rate per 1000 events at the configured threshold.
 
 **How to run.**
 
@@ -222,7 +230,7 @@ python -m ml.train --synthetic --model seq --id seq-synth --device auto
 python -m ml.train --synthetic --model seq --device cpu
 # train on an exported real/simulated dataset
 python -m ml.train --dataset <dataset-id> --model iforest
-# enable it in config.yaml: ml_model: "iforest-synth" (and optionally ml_threshold)
+# enable it in config.yaml: ml_model: "iforest-synth" (and optionally ml_signal_min_score)
 python -m backend.detection.replay --host synthetic-host
 ```
 
@@ -364,7 +372,7 @@ search, coverage matrix/heatmap, ML score summary/histogram, and heartbeat age/s
 `/incidents`, `/signals` and `/heartbeats` have data. The sidebar page radio switches
 views; the Approve button posts the approval to `/responses/{id}/approve` and the next
 agent poll receives the queued command. The ML threshold line uses `EDR_ML_THRESHOLD`
-(default 0.9).
+(default 0.995).
 
 ## E1: CUDA environment and GPU training
 

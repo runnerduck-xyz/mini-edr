@@ -4,7 +4,7 @@ Rules (BUILD_PLAN S7):
 - 5-minute sliding window per (host, tree root)
 - noisy-OR risk of score * layer weight (ioc 1.0, chain 1.0, rule 0.9, ml 0.6)
 - raise when risk >= 0.7 OR >= 2 distinct layers
-- a lone ML signal below 0.9 never raises an incident
+- a lone ML signal never raises an incident unless explicitly enabled in config
 - update the same incident as signals arrive; never duplicate
 - states: open -> contained -> closed (closed after 10 idle minutes)
 """
@@ -61,14 +61,20 @@ def noisy_or(signals: Sequence[Signal | dict[str, Any]]) -> float:
     return min(1.0, max(0.0, 1.0 - miss))
 
 
-def incident_qualifies(signals: Sequence[Signal | dict[str, Any]]) -> bool:
+def incident_qualifies(
+    signals: Sequence[Signal | dict[str, Any]],
+    *,
+    ml_can_raise_incident_alone: bool = False,
+) -> bool:
     if not signals:
         return False
     layers = {s["layer"] if isinstance(s, dict) else s.layer for s in signals}
     scores = [float(s["score"] if isinstance(s, dict) else s.score) for s in signals]
-    # A lone ML layer is only trusted at very high confidence; the 0.6 ML weight
-    # alone cannot reach the 0.7 risk threshold, so this is an explicit exception.
+    # ML is advisory by default: its 0.6 weight alone stays below 0.7, and lone ML
+    # never raises unless the operator explicitly opts in.
     if layers == {"ml"}:
+        if not ml_can_raise_incident_alone:
+            return False
         return max(scores) >= ML_LONE_MIN_SCORE
     risk = noisy_or(signals)
     return risk >= RISK_THRESHOLD or len(layers) >= 2
@@ -147,6 +153,7 @@ def correlate_signal(
     tree_root: str,
     *,
     db_path: str | Path | None = None,
+    ml_can_raise_incident_alone: bool = False,
 ) -> str | None:
     """Attach one signal to an incident (creating/updating it only if it qualifies)."""
     now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -187,7 +194,9 @@ def correlate_signal(
         candidate = _find_candidate(conn, signal.host, tree_root, signal_ts)
         pending = _pending_signals(conn, signal.host, tree_root, signal_ts)
 
-        if candidate is None and not incident_qualifies(pending):
+        if candidate is None and not incident_qualifies(
+            pending, ml_can_raise_incident_alone=ml_can_raise_incident_alone
+        ):
             return None
 
         is_new = candidate is None
@@ -235,12 +244,18 @@ def correlate_signals(
     tree_roots: dict[str, str],
     *,
     db_path: str | Path | None = None,
+    ml_can_raise_incident_alone: bool = False,
 ) -> list[str]:
     """Correlate signals chronologically; return unique incident ids touched."""
     touched: list[str] = []
     for signal in sorted(signals, key=lambda s: (s.ts, s.signal_id)):
         tree_root = tree_roots.get(signal.signal_id) or tree_roots.get(signal.process_key) or signal.process_key
-        incident_id = correlate_signal(signal, tree_root, db_path=db_path)
+        incident_id = correlate_signal(
+            signal,
+            tree_root,
+            db_path=db_path,
+            ml_can_raise_incident_alone=ml_can_raise_incident_alone,
+        )
         if incident_id and incident_id not in touched:
             touched.append(incident_id)
     return touched

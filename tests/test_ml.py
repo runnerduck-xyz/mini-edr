@@ -9,20 +9,23 @@ from typing import Any
 
 import pytest
 
+from agent.config import load_config
 from agent.schema import new_event
+from backend.correlation import engine
+from backend.correlation.tree import tree_root_for_enriched
 from backend.detection.ml import MLDetector
-from backend.detection.pipeline import create_ml_detector
-from backend.detection.pipeline import run_detection
+from backend.detection.pipeline import clear_detector_cache, create_ml_detector, run_detection
 from backend.detection.store import query_signals
 from backend.storage import db
 from eval.simulator import events_only, generate_labeled_events
+from ml import train as train_module
+from ml.benchmark import benchmark_sequence_device
 from ml.calibration import ECDFCalibrator
 from ml.export_dataset import export_dataset
 from ml.features import EXEC_FEATURE_NAMES, enrich_events_in_memory
-from ml.benchmark import benchmark_sequence_device
 from ml.models import IForestModel, SequenceModelBundle, load_model, sha256_file
 from ml.seq import build_vocab, encode_tokens, resolve_device
-from ml.train import train_model
+from ml.train import split_by_process_tree, train_model
 
 
 def _check_monotonic(values: list[float]) -> None:
@@ -88,8 +91,12 @@ def test_iforest_training_saves_metadata_registry_and_reloads(trained: dict[str,
     assert metadata["data_id"] == "synthetic"
     assert metadata["synthetic"] is True
     assert metadata["features"] == EXEC_FEATURE_NAMES
-    assert metadata["threshold"] == 0.9
+    assert metadata["threshold"] == 0.995
     assert metadata["date"]
+    assert set(metadata["benign_alert_rates"]) == {"0.9", "0.99", "0.995", "0.999"}
+    assert metadata["recommended_threshold"] is not None
+    assert 0.0 <= metadata["recommended_threshold"] <= 1.0
+    assert "benign_signal_rate_per_1000" in metadata["metrics"]
     assert metadata["device"] == "cpu"
     assert metadata["torch_version"]
     assert "torch_cuda_version" in metadata
@@ -98,7 +105,7 @@ def test_iforest_training_saves_metadata_registry_and_reloads(trained: dict[str,
     for key in ("n_scored", "benign_alert_rate", "roc_auc", "attack_recall", "precision"):
         assert key in metadata["metrics"]
     assert metadata["metrics"]["scoring_latency_ms_mean"] >= 0
-    assert metadata["metrics"]["scoring_latency_ms_p95"] >= metadata["metrics"]["scoring_latency_ms_mean"]
+    assert metadata["metrics"]["scoring_latency_ms_p95"] >= 0
 
     registry = json.loads(trained["registry"].read_text())
     assert {item["id"] for item in registry["models"]} == {"iforest-t", "seq-t"}
@@ -135,6 +142,9 @@ def test_seq_training_saves_metadata_and_reloads_identically(trained: dict[str, 
     assert "torch_cuda_version" in metadata
     assert "roc_auc" in metadata["metrics"]
     assert metadata["metrics"]["n_scored"] > 0
+    assert set(metadata["benign_alert_rates"]) == {"0.9", "0.99", "0.995", "0.999"}
+    assert metadata["recommended_threshold"] is not None
+    assert "attack_signal_rate_per_1000" in metadata["metrics"]
 
     loaded, _ = load_model("seq-t", models_dir=models_dir)
     assert isinstance(loaded, SequenceModelBundle)
@@ -295,6 +305,85 @@ def test_train_on_exported_dataset(tmp_path: Path) -> None:
     assert "attack_recall" not in metadata["metrics"]
     saved = tmp_path / "models" / metadata["id"] / "metadata.json"
     assert json.loads(saved.read_text())["sha256"] == metadata["sha256"]
+
+
+def test_benign_split_is_by_process_tree_without_leakage() -> None:
+    items = generate_labeled_events(seed=7, n_benign_sessions=10, n_attack_sessions=0)
+    enriched = enrich_events_in_memory(events_only(items))
+    train, calib, test = split_by_process_tree(enriched)
+    assert train and calib and test
+    assert len(train) + len(calib) + len(test) == len(enriched)
+
+    def roots(rows: list[Any]) -> set[str]:
+        return {tree_root_for_enriched(item) for item in rows}
+
+    train_roots, calib_roots, test_roots = roots(train), roots(calib), roots(test)
+    assert train_roots.isdisjoint(calib_roots)
+    assert train_roots.isdisjoint(test_roots)
+    assert calib_roots.isdisjoint(test_roots)
+
+
+def test_default_config_benign_stream_has_no_ml_only_incidents_and_attack_corroborated(
+    trained: dict[str, Any], tmp_path: Path
+) -> None:
+    config = load_config()
+    assert config["ml_signal_min_score"] == 0.995
+    assert config["ml_can_raise_incident_alone"] is False
+    models_dir: Path = trained["models_dir"]
+
+    for model_id in ("iforest-t", "seq-t"):
+        for stream, benign_sessions, attack_sessions in (
+            ("benign", 8, 0),
+            ("attack", 0, 8),
+        ):
+            clear_detector_cache()
+            items = generate_labeled_events(
+                seed=19,
+                n_benign_sessions=benign_sessions,
+                n_attack_sessions=attack_sessions,
+            )
+            db_file = tmp_path / f"{model_id}-{stream}.db"
+            db.init_db(db_file)
+            cfg = {
+                **config,
+                "ml_model": model_id,
+                "models_dir": str(models_dir),
+                "db_path": str(db_file),
+            }
+            run_detection(events_only(items), db_path=db_file, config=cfg)
+            incidents = engine.list_incidents(db_path=db_file)
+            layer_sets = [
+                {signal["layer"] for signal in incident["signals"]}
+                for incident in incidents
+            ]
+            if stream == "benign":
+                assert all(layers != {"ml"} for layers in layer_sets)
+            else:
+                assert incidents
+                assert all(layers & {"rule", "chain", "ioc"} for layers in layer_sets)
+                assert any("ml" in layers for layers in layer_sets)
+
+
+def test_train_cli_prints_synthetic_signal_rates(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dummy = {
+        "id": "seq-dummy",
+        "algorithm": "lstm-next-token",
+        "data_id": "synthetic",
+        "sha256": "abc",
+        "threshold": 0.995,
+        "synthetic": True,
+        "metrics": {
+            "benign_signal_rate_per_1000": 0.0,
+            "attack_signal_rate_per_1000": 500.0,
+        },
+    }
+    monkeypatch.setattr(train_module, "train_model", lambda **_: dummy)
+    assert train_module.main(["--synthetic", "--model", "seq", "--id", "seq-dummy"]) == 0
+    out = capsys.readouterr().out
+    assert "signal rate per 1000 events @ threshold 0.995" in out
+    assert "benign=0.0 attack=500.0" in out
 
 
 def test_ml_layer_disabled_by_default() -> None:

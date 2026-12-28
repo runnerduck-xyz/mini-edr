@@ -26,7 +26,7 @@ class MLDetector(Detector):
         self,
         model_spec: str | Path,
         *,
-        threshold: float = 0.9,
+        threshold: float = 0.995,
         models_dir: str | Path | None = None,
         stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
         verify_sha256: bool = True,

@@ -15,9 +15,9 @@ from dashboard.client import APIClient
 def ml_threshold() -> float:
     raw = os.environ.get("EDR_ML_THRESHOLD")
     try:
-        return float(raw) if raw is not None and raw.strip() else 0.9
+        return float(raw) if raw is not None and raw.strip() else 0.995
     except ValueError:
-        return 0.9
+        return 0.995
 
 
 def score_summary(signals: list[dict[str, Any]], threshold: float) -> dict[str, Any]:
@@ -66,7 +66,7 @@ def render(client: APIClient) -> None:
     signals = client.signals(layer="ml", limit=5000)
     st.caption(
         "Only ML signals at or above the detector threshold are stored, so the "
-        f"histogram shows emitted scores; threshold from EDR_ML_THRESHOLD (default 0.9). "
+        f"histogram shows emitted scores; threshold from EDR_ML_THRESHOLD (default 0.995). "
         f"Current threshold: {threshold:g}"
     )
     if not signals:

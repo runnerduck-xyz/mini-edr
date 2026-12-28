@@ -106,6 +106,20 @@ def test_unknown_process_source_is_rejected(tmp_path: Path) -> None:
         load_config(path)
 
 
+def test_ml_safety_defaults_and_legacy_threshold_alias(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path / "config.yaml"))
+    assert config["ml_signal_min_score"] == 0.995
+    assert config["ml_can_raise_incident_alone"] is False
+
+    repo = load_config()
+    assert repo["ml_signal_min_score"] == 0.995
+    assert repo["ml_can_raise_incident_alone"] is False
+
+    legacy = load_config(write_config(tmp_path / "legacy.yaml", ml_threshold=0.97))
+    assert legacy["ml_signal_min_score"] == 0.97
+    assert legacy["ml_can_raise_incident_alone"] is False
+
+
 def test_s10_defaults_apply_and_paths_resolve(tmp_path: Path) -> None:
     config = load_config(write_config(tmp_path / "config.yaml"))
 

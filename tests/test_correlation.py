@@ -56,22 +56,39 @@ def test_qualification_threshold_and_lone_ml_suppression() -> None:
     assert not engine.incident_qualifies([sig(score=0.5)])
     # Two layers even below 0.7 risk.
     assert engine.incident_qualifies([sig(score=0.3, layer="rule"), sig(score=0.3, layer="ml")])
-    # Lone ML below 0.9 never raises, even with multiple weak ML signals.
+    # Lone ML never raises by default, even at perfect confidence.
     assert not engine.incident_qualifies([sig(layer="ml", score=0.8), sig(layer="ml", score=0.8), sig(layer="ml", score=0.8)])
-    # A lone ML signal at >= 0.9 is the explicit exception and does raise.
-    assert engine.incident_qualifies([sig(layer="ml", score=0.95)])
+    assert not engine.incident_qualifies([sig(layer="ml", score=0.95)])
+    assert not engine.incident_qualifies([sig(layer="ml", score=1.0)])
+    # Explicit opt-in restores the >= 0.9 lone-ML exception.
+    assert engine.incident_qualifies(
+        [sig(layer="ml", score=0.95)], ml_can_raise_incident_alone=True
+    )
+    assert not engine.incident_qualifies(
+        [sig(layer="ml", score=0.8)], ml_can_raise_incident_alone=True
+    )
+    # ML still adds risk alongside another layer (two layers raise regardless).
     assert engine.incident_qualifies([sig(layer="ml", score=0.95), sig(layer="rule", score=0.8)])
 
 
 def test_lone_ml_does_not_create_incident(tmp_path: Path) -> None:
     db_file = tmp_path / "db.sqlite"
     db.init_db(db_file)
-    signal = sig(layer="ml", score=0.8)
+    signal = sig(layer="ml", score=0.999)
     db_signals = insert_signals([signal], tree_roots={signal.signal_id: "h1:100:1000.000"}, db_path=db_file)
     assert engine.correlate_signals(db_signals, {signal.signal_id: "h1:100:1000.000"}, db_path=db_file) == []
     assert engine.list_incidents(db_path=db_file) == []
     stored = query_signals(db_path=db_file)
     assert stored[0]["incident_id"] is None
+
+    # Opt-in config allows a high-confidence lone ML incident.
+    incident_ids = engine.correlate_signals(
+        db_signals,
+        {signal.signal_id: "h1:100:1000.000"},
+        db_path=db_file,
+        ml_can_raise_incident_alone=True,
+    )
+    assert len(incident_ids) == 1
 
 
 def test_weak_pending_signals_merge_when_threshold_reached(tmp_path: Path) -> None:

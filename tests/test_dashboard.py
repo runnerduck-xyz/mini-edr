@@ -212,11 +212,11 @@ def test_ml_view_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ml_view.score_summary([], 0.9)["count"] == 0
     assert ml_view.score_histogram(signals, 0.9).data
     monkeypatch.delenv("EDR_ML_THRESHOLD", raising=False)
-    assert ml_view.ml_threshold() == 0.9
+    assert ml_view.ml_threshold() == 0.995
     monkeypatch.setenv("EDR_ML_THRESHOLD", "0.8")
     assert ml_view.ml_threshold() == 0.8
     monkeypatch.setenv("EDR_ML_THRESHOLD", "bad")
-    assert ml_view.ml_threshold() == 0.9
+    assert ml_view.ml_threshold() == 0.995
 
 
 def test_system_health_heartbeat_rows() -> None:

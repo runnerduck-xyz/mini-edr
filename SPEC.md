@@ -119,8 +119,10 @@ uses `resolve_process(host, pid, ts)` during enrichment.
 - Correlation groups signals by (host, tree root) in a 5-minute sliding window.
   `risk = noisy_OR(score * layer_weight)` with weights ioc 1.0, chain 1.0, rule 0.9,
   ml 0.6, capped at 1.0. An incident is raised when risk >= 0.7 OR at least 2
-  distinct layers fired. A lone ML layer with all scores < 0.9 never raises one; a
-  lone ML signal with score >= 0.9 raises one (explicit exception to the risk sum).
+  distinct layers fired. A lone ML layer never raises an incident by default
+  (`ml_can_raise_incident_alone: false`); when that flag is true a lone ML signal
+  with score >= 0.9 raises one (explicit exception to the risk sum). ML still adds
+  risk (weight 0.6) alongside any other layer.
   The same incident is extended as signals arrive (never duplicated). States: open,
   contained, closed after 10 idle minutes.
 - `incidents` table; `GET /incidents` (filters host, state, limit) and
@@ -153,16 +155,23 @@ uses `resolve_process(host, pid, ts)` during enrichment.
   Window is 32 tokens; the raw anomaly is the mean surprisal of the last 4 events.
 - Calibration maps raw anomaly (higher = more anomalous) to [0,1] with the ECDF of
   held-out benign validation raw scores. The mapping is monotonic non-decreasing.
+  Benign data is split 70/15/15 by process tree (session), never splitting a tree
+  across train/validation/test.
 - Training: `python -m ml.train --dataset <id> --model iforest|seq` (add `--synthetic`
   for the synthetic development stream). It saves `models/<id>/` (artifact +
-  `metadata.json` with data id, features, params, metrics, date, sha256) and registers
-  the model in `data/registry.json`. Dataset inputs need an existing export; labels
-  are used only when present (synthetic).
+  `metadata.json` with data id, features, params, metrics, date, sha256, runtime
+  device info, `benign_alert_rates` at 0.9/0.99/0.995/0.999, and
+  `recommended_threshold`: lowest threshold with <= 0.5% benign alerts) and registers
+  the model in `data/registry.json`. Synthetic training also prints benign vs attack
+  signal rate per 1000 events at the configured threshold. Dataset inputs need an
+  existing export; labels are used only when present (synthetic).
 - `MLDetector` implements `Detector` (layer `ml`) and loads `ml_model` from config
   under `models_dir`; empty `ml_model` disables the layer. Signals are emitted only
-  when calibrated score >= `ml_threshold` (default 0.9), with `rule_id`
-  `ML-iforest` or `ML-seq` and evidence event ids. The sequence model keeps a
-  32-token window per `(host, tree_root)`.
+  when calibrated score >= `ml_signal_min_score` (default 0.995; old config key
+  `ml_threshold` is accepted as an alias), with `rule_id` `ML-iforest` or `ML-seq`
+  and evidence event ids. The sequence model keeps a 32-token window per
+  `(host, tree_root)`. Correlation uses `ml_can_raise_incident_alone` (default
+  false) to decide whether lone ML signals may raise an incident.
 
 ## 17. Policy, responder and heartbeat (S10)
 - Policy (`backend/policy/engine.py`) classifies an incident from its stored risk score
@@ -220,7 +229,7 @@ uses `resolve_process(host, pid, ts)` during enrichment.
   variable and base URL from `EDR_BACKEND_URL` (default `http://127.0.0.1:8000`). It
   never opens SQLite or reads telemetry files. The Approve button calls
   `POST /responses/{id}/approve`. ML view threshold comes from `EDR_ML_THRESHOLD`
-  (default 0.9, matching `ml_threshold`).
+  (default 0.995, matching `ml_signal_min_score`).
 - Process-tree graphs use a networkx deterministic spring layout rendered with
   plotly; heatmaps/timelines/histograms also use plotly.
 - Dependencies pinned: `streamlit==1.69.0`, `plotly==7.3.0`, `networkx==3.7`;

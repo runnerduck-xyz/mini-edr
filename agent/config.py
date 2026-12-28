@@ -84,7 +84,8 @@ DEFAULTS: dict[str, Any] = {
     # S9: ML layer. Empty ml_model disables ML detection; set to a model id under
     # models_dir (or an absolute path) to enable it.
     "ml_model": "",
-    "ml_threshold": 0.9,
+    "ml_signal_min_score": 0.995,
+    "ml_can_raise_incident_alone": False,
     # S10: policy, responder and heartbeat.
     "response_mode": "approval",
     "allowlist_file": "rules/allowlist.yml",
@@ -123,8 +124,21 @@ def load_config(path: Path | str | None = None) -> dict[str, Any]:
         raise ValueError(f"{config_path}: host must not be empty")
     config["host"] = host
 
+    # Old configs used ml_threshold; treat it as an alias for the new key.
+    if "ml_signal_min_score" not in config and "ml_threshold" in config:
+        config["ml_signal_min_score"] = config.pop("ml_threshold")
+
     for key, default in DEFAULTS.items():
         config.setdefault(key, default)
+
+    ml_score = float(config["ml_signal_min_score"])
+    if not 0.0 <= ml_score <= 1.0:
+        raise ValueError(f"{config_path}: ml_signal_min_score must be in [0, 1]")
+    config["ml_signal_min_score"] = ml_score
+    ml_alone = config["ml_can_raise_incident_alone"]
+    if not isinstance(ml_alone, bool):
+        raise ValueError(f"{config_path}: ml_can_raise_incident_alone must be true/false")
+    config["ml_can_raise_incident_alone"] = ml_alone
 
     process_source = str(config["process_source"])
     if process_source not in PROCESS_SOURCES:

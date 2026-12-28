@@ -2,15 +2,16 @@
 
 ## Current status
 - Last updated: 2026-12-28
-- Milestone in progress: F1.2–F1.10 hardening fix pass
-- Last completed: F1.1 (signal evidence JSON decode) — tests green
-- Next: F1.2 ML threshold defaults + session split/calibration
+- Milestone in progress: F1.3–F1.10 hardening fix pass
+- Last completed: F1.2 (ML threshold safety + leak-free split) — tests green
+- Next: F1.3 dry-run incident state
 
-E1, F1.1 DONE; F1.2–F1.10 pending
+E1, F1.1–F1.2 DONE; F1.3–F1.10 pending
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-28 | F1.2 ML threshold safety + leak-free split | Config keys `ml_signal_min_score` (default 0.995; legacy `ml_threshold` alias) and `ml_can_raise_incident_alone` (default false); correlation removes lone-ML >=0.9 exception unless flag true (ML still adds 0.6 risk weight with other layers); MLDetector/pipeline/dashboard defaults use 0.995; `ml.train` splits benign by process tree/session (no leakage), calibrates ECDF on validation trees, records `benign_alert_rates` at 0.9/0.99/0.995/0.999 and `recommended_threshold` (lowest <=0.5% benign alerts), synthetic CLI prints benign/attack signal rate per 1000 events at configured threshold; tests `test_default_config_benign_stream_has_no_ml_only_incidents_and_attack_corroborated`, split no-leakage, config defaults, CLI print; GUIDE/SPEC updated | tests green |
 | 2026-12-28 | F1.1 signal evidence JSON decode fix | `backend/detection/store.py` `_decode_id_list` decodes JSON-text `evidence_event_ids` in both `row_to_signal` and `signal_from_row` (previously pending signals merged into incidents turned the JSON string into a char list); regression test `test_incident_detail_signal_evidence_uuid_list` checks incident detail keeps evidence UUID list; audited other JSON-text columns (`correlation/store.py`, `policy/store.py`, `heartbeat.py`) — already decoded in their `row_to_*` helpers | tests green |
 | 2026-12-28 | E1 CUDA torch build + GPU training | `requirements.txt` now pins CUDA 12.6 wheel `torch==2.14.1+cu126` (extra index `cu126`); new documented CPU fallback `requirements-cpu.txt` (`torch==2.14.1+cpu`, identical other pins); `ml/seq.py` `resolve_device(auto|cpu|cuda)` (auto picks cuda when available, explicit cuda raises clear error); `ml/train.py` `--device` flag, `runtime_metadata()` records `device`/`torch_version`/`torch_cuda_version`/`cuda_available` in iforest + seq metadata; `ml/benchmark.py` + `scripts/benchmark_seq.py` (CPU vs CUDA wall time + `torch.cuda.max_memory_allocated`); `@pytest.mark.gpu` marked test skipped without CUDA; GUIDE E1 section | 271 passed, 1 skipped; host torch 2.14.1+cu126, CUDA available, RTX 3070 Laptop; `pip check` clean; benchmark CPU 0.8910 s vs CUDA 0.1838 s, peak 25.18 MiB |
 | 2026-12-27 | S11 Streamlit dashboard | `dashboard/client.py` APIClient (httpx, `EDR_API_KEY` header, `EDR_BACKEND_URL`), `dashboard/helpers.py` (networkx+plotly process tree), `dashboard/app.py` and pages `overview`, `incidents` (timeline/signals/tree/ATT&CK/responses/Approve), `process_explorer` (search+lineage+tree), `coverage` (ATT&CK x layer heatmap), `ml_view` (score histogram vs threshold), `system_health` (heartbeat/spool/sensor stats); pinned `streamlit==1.69.0`, `plotly==7.3.0`, `networkx==3.7` and `pyarrow==26.0.1` (store requirement `<27`); pyproject packages dashboard + dashboard.pages; tests `test_dashboard.py` (page imports, MockTransport client coverage, helper tests); GUIDE/SPEC updated | 266 passed, 1 skipped |
@@ -89,6 +90,8 @@ E1, F1.1 DONE; F1.2–F1.10 pending
 | 2026-12-27 | `pyarrow` pin changed 27.0.0 -> 26.0.1 for Streamlit 1.69 (`pyarrow!=25.0.0,<27`) | Keeps `pip check` clean while preserving dataset parquet code/tests |
 | 2026-12-28 | E1 torch pin: `2.16.0+cpu` -> `2.14.1+cu126`; CPU fallback `requirements-cpu.txt` | No torch 2.16.0 cp313 linux x86_64 wheel exists on any CUDA 12.x index (cu121 max 2.5.1, cu124 max 2.6.0, cu126 max 2.14.1, cu128 max 2.11.0, cu129 max 2.13.0); 2.16.0 CUDA wheels only on cu132/cu134/cu135 (CUDA 13.x, requires newer driver). This host has driver 555.58.02 / CUDA 12.5 and cu126 works (CUDA minor compatibility), so cu126 was the newest usable CUDA 12.x index |
 | 2026-12-28 | E1 device handling: `resolve_device("auto")` uses CUDA when available; explicit `--device cuda` fails clearly when unavailable; IsolationForest stays CPU | Predictable behavior across dev laptop and CPU-only target; training metadata records the resolved device and torch/CUDA versions for every model |
+| 2026-12-28 | F1.1 decode JSON-text list fields in one helper per store; pending signals rebuild through `signal_from_row` must decode before building `Signal` | Stored JSON text was being iterated as characters when an incident merged pending signals; incident snapshots therefore held per-character event ids instead of event UUIDs |
+| 2026-12-28 | F1.2 ML is advisory by default: lone ML never raises incident unless `ml_can_raise_incident_alone: true` (then old >=0.9 exception); signal emission threshold renamed to `ml_signal_min_score` default 0.995 (legacy `ml_threshold` accepted as alias); train/test split by whole process trees | Audit showed synthetic ML false positives on benign exceeded attack and benign validation split leaked same sessions; high ECDF quantile and advisory-only ML suppress ML-only noise while ML still corroborates rules/chains |
 
 ## Environment
 

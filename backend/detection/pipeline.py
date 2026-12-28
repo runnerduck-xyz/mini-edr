@@ -70,7 +70,7 @@ def create_ml_detector(config: dict[str, Any] | None = None) -> MLDetector | Non
         return None
     return MLDetector(
         model_spec,
-        threshold=float(cfg.get("ml_threshold", 0.9)),
+        threshold=float(cfg.get("ml_signal_min_score", 0.995)),
         models_dir=cfg.get("models_dir", "models"),
         stop_set=tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET)),
     )
@@ -85,7 +85,7 @@ def get_ml_detector(
     if not model_spec:
         return None
     models_dir = str(cfg.get("models_dir", "models"))
-    threshold = float(cfg.get("ml_threshold", 0.9))
+    threshold = float(cfg.get("ml_signal_min_score", 0.995))
     stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
     resolved_db = str(db.resolve_db_path(db_path))
     key = (resolved_db, model_spec, models_dir, threshold, stop_set)
@@ -166,7 +166,14 @@ def run_detection(
     stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
     roots = _tree_roots(new_signals, stop_set, db_path)
     inserted = insert_signals(new_signals, tree_roots=roots, db_path=db_path)
-    incident_ids = correlation.correlate_signals(inserted, roots, db_path=db_path)
+    incident_ids = correlation.correlate_signals(
+        inserted,
+        roots,
+        db_path=db_path,
+        ml_can_raise_incident_alone=bool(
+            cfg.get("ml_can_raise_incident_alone", False)
+        ),
+    )
     # Policy runs for every incident touched by new signals; deterministic response
     # ids keep replay/retries idempotent.
     if incident_ids:

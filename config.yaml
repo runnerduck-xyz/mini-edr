@@ -67,7 +67,12 @@ benign_log_path: "data/benign_runs.jsonl"
 # "iforest-synth" (or an absolute path) to load it in the detection pipeline.
 models_dir: "models"
 ml_model: ""
-ml_threshold: 0.9
+# Minimum calibrated score for an ML signal. Kept high because ECDF calibration
+# makes high scores common; 0.995 targets ~0.5% benign alert rate.
+ml_signal_min_score: 0.995
+# Lone ML signals add risk (weight 0.6) but never raise an incident by themselves
+# unless this explicit flag is true.
+ml_can_raise_incident_alone: false
 
 # S10: policy, responder and heartbeat.
 # response_mode: "approval" (actions wait for POST /responses/{id}/approve) or "auto".
