@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from agent.schema import Event, event_process_key, make_process_key, new_event
@@ -63,7 +64,7 @@ def test_flattened_columns_and_raw_json(db_path: Path) -> None:
     net_event = make_event(pid=42, kind="net")
     db.insert_events([process_event, net_event], db_path)
 
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         conn.row_factory = sqlite3.Row
         rows = {row["type"]: row for row in conn.execute("SELECT * FROM events")}
 
@@ -145,7 +146,7 @@ def test_stats_on_empty_db(db_path: Path) -> None:
 
 
 def test_wal_mode_and_indexes(db_path: Path) -> None:
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         indexes = {
             row[0]
@@ -182,7 +183,7 @@ def test_source_is_stored_and_queryable(db_path: Path) -> None:
 
 def test_init_db_migrates_old_database_without_losing_rows(tmp_path: Path) -> None:
     old_db = tmp_path / "old.db"
-    with sqlite3.connect(old_db) as conn:
+    with closing(sqlite3.connect(old_db)) as conn:
         # Exact M2 (schema 1.0) table: no `source` column.
         conn.execute(
             """
@@ -199,10 +200,11 @@ def test_init_db_migrates_old_database_without_losing_rows(tmp_path: Path) -> No
             "INSERT INTO events (event_id, schema_version, host, ts, type, raw_json) "
             "VALUES ('old-id', '1.0', 'host-a', '2026-12-14T15:00:00.000Z', 'process_exec', '{}')"
         )
+        conn.commit()
 
     db.init_db(old_db)
 
-    with sqlite3.connect(old_db) as conn:
+    with closing(sqlite3.connect(old_db)) as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(events)")}
         old_row = conn.execute("SELECT event_id, source FROM events WHERE event_id='old-id'").fetchone()
     assert "source" in columns

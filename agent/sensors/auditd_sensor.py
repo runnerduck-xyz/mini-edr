@@ -101,6 +101,26 @@ class AuditdProcessSensor(Sensor):
             "skipped_other_key": self._skipped_other_key,
         }
 
+    def close(self) -> None:
+        """Close the tailed log file (idempotent)."""
+        handle = self._file
+        self._file = None
+        if handle is not None:
+            handle.close()
+
+    def __enter__(self) -> AuditdProcessSensor:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        # Best-effort safety net for callers that forget close().
+        try:
+            self.close()
+        except Exception:
+            pass
+
     # ---- log file handling ---------------------------------------------------------
 
     def _log_error(self, exc: OSError) -> PermissionError:
@@ -113,11 +133,15 @@ class AuditdProcessSensor(Sensor):
     def _open_log(self, *, from_end: bool) -> None:
         try:
             handle = open(self.log_path, "rb")
-            stat = os.fstat(handle.fileno())
         except OSError as exc:
             raise self._log_error(exc) from exc
-        if from_end:
-            handle.seek(0, os.SEEK_END)
+        try:
+            stat = os.fstat(handle.fileno())
+            if from_end:
+                handle.seek(0, os.SEEK_END)
+        except OSError as exc:
+            handle.close()
+            raise self._log_error(exc) from exc
         self._file = handle
         self._inode = stat.st_ino
         self._offset = handle.tell()
@@ -159,8 +183,7 @@ class AuditdProcessSensor(Sensor):
         if stat.st_ino != self._inode:
             # Rotation (rename + new file): finish the old handle, then read new file.
             old_lines = self._finish_old_file()
-            self._file.close()
-            self._file = None
+            self.close()
             self._open_log(from_end=False)
             new_lines = self._read_from_current()
             return old_lines + new_lines

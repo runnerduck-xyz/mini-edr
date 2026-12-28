@@ -290,3 +290,22 @@ def test_two_interleaved_serials_both_produce_events(tmp_path: Path) -> None:
 
     assert sorted(event.process.pid for event in events if event.process) == [4001, 4002]
     assert sensor.stats()["parse_errors"] == 0
+
+
+def test_close_releases_log_handle_and_context_manager_closes(tmp_path: Path) -> None:
+    path = copy_fixture(tmp_path, "simple_exec.log")
+    sensor = AuditdProcessSensor("host-a", path, from_start=True, clock=FakeClock())
+    sensor.poll()
+    handle = sensor._file
+    assert handle is not None and not handle.closed
+    sensor.close()
+    assert handle.closed
+    assert sensor._file is None
+    sensor.close()  # idempotent
+
+    with AuditdProcessSensor("host-a", path, from_start=True, clock=FakeClock()) as ctx:
+        ctx.poll()
+        inner = ctx._file
+        assert inner is not None and not inner.closed
+    assert inner.closed
+    assert ctx._file is None

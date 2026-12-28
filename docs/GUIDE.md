@@ -436,3 +436,13 @@ scored positions. The host driver must support the wheel's CUDA runtime; this de
 machine (driver 555 / CUDA 12.5) uses cu126 via minor-version compatibility. There
 is no torch 2.16.0 cp313 wheel on any CUDA 12.x index (only CUDA 13.x, requiring a
 newer driver), so the newest usable CUDA 12.x torch was chosen.
+
+
+## Test hygiene
+
+`pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a
+short summary of skipped/failed tests (no duplicate `-q`). Sensors that hold OS
+resources expose `close()` (e.g. `AuditdProcessSensor` closes its audit log handle and
+supports `with`), and every SQLite connection is closed explicitly or through the
+`connect_db` context manager. Run `pytest -W error::ResourceWarning` to verify the
+suite leaks no file handles or database connections.

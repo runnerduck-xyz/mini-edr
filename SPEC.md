@@ -10,6 +10,9 @@ and a policy decides log / alert / respond. Built for the Advanced Network Archi
 - Backend + dashboard + ML run on the dev host. Agent runs on the monitored host.
 - Transport: HTTP/JSON. Storage: SQLite (Postgres only if needed later).
 - Config in config.yaml, never hard-coded.
+- Tests: pytest with `addopts = "-ra"` (prints summary); `pytest -W
+  error::ResourceWarning` must stay warning-free (sensors close file handles,
+  SQLite connections close explicitly/through `connect_db`).
 
 ## 3. Data flow
 sensors -> normalizer -> Event -> sender -> backend /ingest -> storage -> enrichment

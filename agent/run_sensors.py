@@ -52,6 +52,14 @@ def build_sensors(
     return [process_sensor, NetSensor(host)]
 
 
+def close_sensors(sensors: list[Sensor]) -> None:
+    """Close any sensor holding OS resources (AuditdProcessSensor log handle)."""
+    for sensor in sensors:
+        close = getattr(sensor, "close", None)
+        if callable(close):
+            close()
+
+
 def print_sensor_stats(sensors: list[Sensor]) -> None:
     """Print counters of sensors that expose stats() (AuditdProcessSensor)."""
     for sensor in sensors:
@@ -155,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
         except (PermissionError, FileNotFoundError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
+        finally:
+            close_sensors(sensors)
         print(f"done: {count} events", file=sys.stderr)
         print_sensor_stats(sensors)
         return 0
@@ -218,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         sender.close()
         if heartbeat is not None:
             heartbeat.close()
+        close_sensors(sensors)
         print(
             f"done: sent={sender.events_sent} spooled={sender.events_spooled} "
             f"rejected={sender.events_rejected}",
@@ -229,10 +240,12 @@ def main(argv: list[str] | None = None) -> int:
         sender.close()
         if heartbeat is not None:
             heartbeat.close()
+        close_sensors(sensors)
         print(f"error: {exc}", file=sys.stderr)
         print_sensor_stats(sensors)
         return 2
 
+    close_sensors(sensors)
     sender.close()  # flushes the last partial batch
     if heartbeat is not None:
         heartbeat.close()

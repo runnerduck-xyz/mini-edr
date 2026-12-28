@@ -47,7 +47,8 @@ Interactive API docs: <http://127.0.0.1:8000/docs>
 ## Run the tests
 
 ```bash
-pytest
+pytest                              # -ra summary is configured in pyproject.toml
+pytest -W error::ResourceWarning    # fails on unclosed file/sqlite resources
 ```
 
 ## Notebooks

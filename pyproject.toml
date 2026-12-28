@@ -37,7 +37,8 @@ packages = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# -ra prints a short summary of non-passing/skipped/xfailed tests.
+addopts = "-ra"
 markers = [
     "audit: integration test needing root and the auditd edr_exec rules installed",
     "gpu: test needs a CUDA-capable torch build and GPU (skipped otherwise)",

@@ -2,15 +2,16 @@
 
 ## Current status
 - Last updated: 2026-12-28
-- Milestone in progress: F1.9–F1.10 hardening fix pass
-- Last completed: F1.8 (root script ownership + coverage argparse) — tests green
-- Next: F1.9 pytest warning summary + ResourceWarning cleanup
+- Milestone in progress: F1.10 hardening fix pass
+- Last completed: F1.9 (pytest summary + ResourceWarning cleanup) — tests green
+- Next: F1.10 minimal ruff lint config + fixes
 
-E1, F1.1–F1.8 DONE; F1.9–F1.10 pending
+E1, F1.1–F1.9 DONE; F1.10 pending
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-28 | F1.9 pytest summary + ResourceWarning cleanup | `pyproject.toml` pytest `addopts = "-ra"` (removed `-q`, summary printed); `AuditdProcessSensor` gains idempotent `close()`, context manager, `__del__` safety net, closes handle on fstat/seek failure and rotation; `agent.run_sensors` exposes `close_sensors` and calls it on all exit paths; `tests/test_db.py` raw sqlite3 connections closed via `contextlib.closing`; test for sensor close/context manager; GUIDE/SPEC/README updated; `pytest -W error::ResourceWarning` clean | 298 passed, 1 skipped, 0 warnings |
 | 2026-12-28 | F1.8 root script ownership + coverage argparse | `scripts/run_agent_root.sh` chowns `$REPO_ROOT/data` back to `SUDO_UID:SUDO_GID` in direct-root and sudo child paths (passes repo root explicitly to root shell); `scripts/coverage_experiment.py` adds `argparse` (`--help`, `--out-dir`), returns without running on help, and `chown_to_sudo_user` recursively chowns created tree to `SUDO_UID:SUDO_GID` in a `finally`; tests chown recursion + missing/invalid env + `--help` exit; SPEC/GUIDE/README updated | tests green |
 | 2026-12-28 | F1.7 benign_activity config/flags | Removed hard-coded `127.0.0.1:8000`/local URLs; `commands_for_profile` accepts `backend_url`/`web_target`; `ActivitySettings` carries both, resolved from `config.yaml` (`backend_url`, new `benign_web_target` default `http://localhost/`) or `--backend-url`/`--web-target` flags; tests assert script source has no hard-coded URL, explicit targets used, main flags override config; GUIDE/SPEC updated | tests green |
 | 2026-12-28 | F1.6 model load/save hardening | Sequence artifacts now save `model.pt` as plain tensor state_dict + `config.json` and load with `torch.load(..., weights_only=True)`; load verifies sha256 against registry entry (new `registry_path` arg; metadata records `registry_path`/`config`; pipeline/MLDetector pass config `registry_path`) as well as metadata.json; refuses symlinked and group/world-writable metadata/artifact/config files (writes model files 0644); documented joblib pickle trust boundary; tests state_dict/config/weights_only spy, tampered artifact + tampered metadata caught by registry, bad perms 0664/0646/0666; GUIDE/SPEC updated | tests green |
@@ -96,6 +97,7 @@ E1, F1.1–F1.8 DONE; F1.9–F1.10 pending
 | 2026-12-27 | `pyarrow` pin changed 27.0.0 -> 26.0.1 for Streamlit 1.69 (`pyarrow!=25.0.0,<27`) | Keeps `pip check` clean while preserving dataset parquet code/tests |
 | 2026-12-28 | E1 torch pin: `2.16.0+cpu` -> `2.14.1+cu126`; CPU fallback `requirements-cpu.txt` | No torch 2.16.0 cp313 linux x86_64 wheel exists on any CUDA 12.x index (cu121 max 2.5.1, cu124 max 2.6.0, cu126 max 2.14.1, cu128 max 2.11.0, cu129 max 2.13.0); 2.16.0 CUDA wheels only on cu132/cu134/cu135 (CUDA 13.x, requires newer driver). This host has driver 555.58.02 / CUDA 12.5 and cu126 works (CUDA minor compatibility), so cu126 was the newest usable CUDA 12.x index |
 | 2026-12-28 | E1 device handling: `resolve_device("auto")` uses CUDA when available; explicit `--device cuda` fails clearly when unavailable; IsolationForest stays CPU | Predictable behavior across dev laptop and CPU-only target; training metadata records the resolved device and torch/CUDA versions for every model |
+| 2026-12-28 | F1.9 pytest defaults use `-ra` (not `-q`) and all file/SQLite handles are closed | Default output should end with a useful summary; closing handles avoids leaks in long-running agent/backend processes and lets `-W error::ResourceWarning` guard against regressions |
 | 2026-12-28 | F1.8 root-run scripts pass ownership back to `SUDO_UID:SUDO_GID` and coverage experiment uses argparse | sudo-created runtime files should stay editable by the developer; argparse makes `--help` safe without root/log reads |
 | 2026-12-28 | F1.7 benign activity targets come from config or CLI flags (new `benign_web_target` default `http://localhost/`), never hard-coded in script | Dev host/backend address may differ from target VM; config is the single source per rule 9 |
 | 2026-12-28 | F1.6 torch seq models stored as state_dict + config JSON and loaded with `weights_only=True`; load verifies sha against registry entry and checks file modes; joblib IForest stays trusted-dir only | `torch.load(weights_only=False)` can execute arbitrary code; registry sha verification blocks metadata/artifact tampering together; refusing group/world-writable files stops other local users swapping models |
