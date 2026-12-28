@@ -494,6 +494,35 @@ sha256 and `SHA256SUMS`, then creates a clean venv under `/tmp`, installs only
 pytest -q tests/test_lab_tooling.py -k bundle
 ```
 
+### L1.3 Victim provisioning
+
+`lab/provision_victim.sh` runs **inside the Ubuntu Server 22.04 VM as root** and is
+idempotent. It first verifies the bundle sidecar sha256 (before changing anything),
+then installs the required apt packages (`auditd`, `audispd-plugins`,
+`python3-venv`, `python3-pip`, `nginx`, `git`, `curl`, `tar`, `gzip`,
+`build-essential`, `jq`), sets hostname `victim-01`, creates `edruser` (normal
+benign generator user) and `opsuser` (admin-style with sudo), unpacks the bundle to
+`/opt/mini-edr` (checking internal `SHA256SUMS`), creates the venv from
+`requirements-agent.txt`, writes `/etc/mini-edr/agent.env` mode `0600 root:root`
+from env vars or prompts (`EDR_API_KEY` must be >= 32 hex chars, `EDR_BACKEND_URL`
+defaults to `http://192.168.150.1:8000`), updates `config.yaml`'s `backend_url`,
+generates and installs the audit exec/file rules, installs the systemd units, and
+enables/starts `edr-agent` while leaving `edr-responder` disabled in DRY-RUN mode.
+It ends with a status summary.
+
+```bash
+export EDR_API_KEY="$YOUR_KEY"
+export EDR_BACKEND_URL="http://192.168.150.1:8000"
+sudo --preserve-env=EDR_API_KEY,EDR_BACKEND_URL \
+    bash /tmp/provision_victim.sh --bundle /tmp/edr-agent-bundle.tar.gz
+# or run without env vars in an interactive SSH session to be prompted
+```
+
+**How to read the output.** `bundle sha256 verified` is followed by the summary:
+`edr-agent: active=active enabled=enabled`, `edr-responder: active=inactive
+enabled=disabled` (safety default), audit rules loaded count, `agent venv: imports OK`
+and the `agent.env` permissions `600 root:root` (the API key is never printed).
+
 ## Test hygiene
 
 `pyproject.toml` sets pytest `addopts = "-ra"` so a normal `pytest` run ends with a

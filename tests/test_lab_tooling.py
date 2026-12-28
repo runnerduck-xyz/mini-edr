@@ -52,6 +52,44 @@ def test_host_setup_script_syntax_and_contract() -> None:
     assert "apt" not in text and "apt-get" not in text  # installs nothing else
 
 
+def test_provision_victim_script_syntax_help_and_contract() -> None:
+    script = LAB / "provision_victim.sh"
+    _bash_syntax(script)
+    help_result = subprocess.run(
+        ["bash", str(script), "--help"], capture_output=True, text=True, check=False
+    )
+    assert help_result.returncode == 0
+    assert "--bundle" in help_result.stdout
+    text = script.read_text(encoding="utf-8")
+    for package in (
+        "auditd",
+        "audispd-plugins",
+        "python3-venv",
+        "python3-pip",
+        "nginx",
+        "git",
+        "curl",
+        "tar",
+        "gzip",
+        "build-essential",
+        "jq",
+    ):
+        assert package in text, package
+    assert "victim-01" in text
+    assert "edruser" in text and "opsuser" in text
+    assert "hostnamectl set-hostname" in text
+    assert "/etc/mini-edr/agent.env" in text
+    assert "chmod 0600" in text
+    # sha256 sidecar is checked before apt-get runs.
+    assert text.index("bundle sha256") < text.index("apt-get update")
+    assert "EDR_API_KEY" in text and "EDR_BACKEND_URL" in text
+    assert "09[0-9a-fA-F]" in text or "0-9a-fA-F" in text
+    assert "systemctl enable edr-agent.service" in text
+    assert "systemctl disable edr-responder.service" in text
+    assert "generate_file_rules.py" in text
+    assert "install_rules.sh" in text
+
+
 def test_build_bundle_contains_agent_inputs_and_checksums() -> None:
     script = LAB / "build_bundle.sh"
     _bash_syntax(script)
