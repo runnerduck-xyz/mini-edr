@@ -131,8 +131,32 @@ class MLDetector(Detector):
         return [self._signal(enriched, score, reason, evidence)]
 
     def evaluate_batch(self, enriched_events: list[EnrichedEvent]) -> list[Signal]:
-        """Score events in chronological order, grouped implicitly by tree state."""
-        signals: list[Signal] = []
-        for enriched in sorted(enriched_events, key=lambda item: item.event.ts):
-            signals.extend(self.evaluate(enriched))
+        """Score a batch of events; IForest is vectorized, the sequence model is per event.
+
+        Same signals as calling evaluate() for every event in chronological order, but
+        the Isolation Forest builds one feature matrix and calls score_samples once
+        instead of paying sklearn's per-call overhead for each row.
+        """
+        ordered = sorted(enriched_events, key=lambda item: item.event.ts)
+        if not isinstance(self.bundle, IForestModel):
+            signals: list[Signal] = []
+            for enriched in ordered:
+                signals.extend(self.evaluate(enriched))
+            return signals
+        execs = [item for item in ordered if item.event.type == "process_exec"]
+        if not execs:
+            return []
+        raws = self.bundle.raw_scores(execs)
+        signals = []
+        for enriched, raw in zip(execs, raws):
+            score = self.bundle.calibrated_score(raw)
+            if score < self.threshold:
+                continue
+            event = enriched.event
+            exe = event.process.exe if event.process is not None else None
+            reason = (
+                f"ML IsolationForest model {self.model_id} scored {score:.2f} "
+                f"for execution {exe or '<unknown>'}"
+            )
+            signals.append(self._signal(enriched, score, reason, [event.event_id]))
         return signals

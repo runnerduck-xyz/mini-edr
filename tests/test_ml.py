@@ -228,6 +228,35 @@ def test_sequence_detector_window_and_tree_state(trained: dict[str, Any]) -> Non
     assert detector._histories == {}
 
 
+def test_evaluate_batch_matches_single_event_evaluation(trained: dict[str, Any]) -> None:
+    models_dir: Path = trained["models_dir"]
+    items = generate_labeled_events(seed=5, n_benign_sessions=2, n_attack_sessions=4)
+    enriched = enrich_events_in_memory(events_only(items))
+    for model_id in ("iforest-t", "seq-t"):
+        batch = MLDetector(model_id, threshold=0.0, models_dir=models_dir).evaluate_batch(
+            enriched
+        )
+        single_detector = MLDetector(model_id, threshold=0.0, models_dir=models_dir)
+        single = []
+        for item in enriched:
+            single.extend(single_detector.evaluate(item))
+        assert [signal.model_dump() for signal in batch] == [
+            signal.model_dump() for signal in single
+        ]
+        # Partial batches (the pipeline may call with a subset) behave the same way.
+        subset = enriched[: len(enriched) // 2]
+        subset_batch = MLDetector(
+            model_id, threshold=0.0, models_dir=models_dir
+        ).evaluate_batch(subset)
+        subset_detector = MLDetector(model_id, threshold=0.0, models_dir=models_dir)
+        subset_single = []
+        for item in subset:
+            subset_single.extend(subset_detector.evaluate(item))
+        assert [s.model_dump() for s in subset_batch] == [
+            s.model_dump() for s in subset_single
+        ]
+
+
 def test_iforest_detector_emits_signals_and_measures_latency(trained: dict[str, Any]) -> None:
     models_dir: Path = trained["models_dir"]
     items = generate_labeled_events(seed=5, n_benign_sessions=2, n_attack_sessions=4)

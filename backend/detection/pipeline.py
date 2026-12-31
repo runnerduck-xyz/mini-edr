@@ -199,10 +199,17 @@ def run_detection(
             active.append(chain_detector)
         active.extend(explicit_ml)
 
+    enriched_events = _enrich_events(events, db_path)
     new_signals: list[Signal] = []
-    for enriched in _enrich_events(events, db_path):
-        for detector in active:
-            new_signals.extend(detector.evaluate(enriched))
+    for detector in active:
+        # Detectors may expose a faster batch path (the ML Isolation Forest does);
+        # otherwise evaluate event by event in chronological order.
+        evaluate_batch = getattr(detector, "evaluate_batch", None)
+        if callable(evaluate_batch):
+            new_signals.extend(evaluate_batch(enriched_events))
+        else:
+            for enriched in enriched_events:
+                new_signals.extend(detector.evaluate(enriched))
 
     stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
     roots = _tree_roots(new_signals, stop_set, db_path)

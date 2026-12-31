@@ -406,6 +406,51 @@ views; the Approve button posts the approval to `/responses/{id}/approve` and th
 agent poll receives the queued command. The ML threshold line uses `EDR_ML_THRESHOLD`
 (default 0.995).
 
+## S12: Evaluation harness and results
+
+**What it does.** `eval/run.py` runs the real detection pipeline on clearly labeled
+synthetic streams and writes reproducible artifacts plus a generated report:
+
+1. **Per-scenario detection + ablation.** Every simulated attack scenario (`A01`-`A11`)
+   is replayed alone through each layer combination (`rules`, `chains`, `ml`,
+   `rules+chains`, `ioc+rules+chains`, `ioc+rules+chains+ml`) using fresh detectors and
+   a throwaway SQLite database. For each scenario it records sessions/sessions detected,
+   which rules/layers fired, signals, incidents and the median time-to-detect (first
+   signal time minus session start).
+2. **Benign false positives.** Benign-only streams are run through the same combinations;
+   any signal or incident there is a false positive, reported per hour.
+3. **ML precision/recall by threshold.** Both models score a mixed stream with the
+   detector threshold lowered to `0.0`; precision, recall, ROC AUC and benign alert rate
+   are computed for thresholds `0.5, 0.9, 0.95, 0.99, 0.995, 0.997, 0.999`, plus ROC and
+   precision-recall curves.
+4. **Backend overhead.** Wall time, CPU time and RSS change (`psutil.Process`) of
+   `run_detection` over a mixed stream per layer combination, after a warm-up run.
+
+**How to run.**
+
+```bash
+# full run: writes docs/results/{metrics.json,*.csv,figures/*.png} and docs/RESULTS.md
+python -m eval.run
+# faster, smaller streams (used by tests/demos)
+python -m eval.run --quick
+```
+
+**How to read the output.** `docs/RESULTS.md` is generated from
+`docs/results/metrics.json` — no number is typed by hand. `docs/results/*.csv` hold the
+raw tables (`per_scenario.csv`, `ablation.csv`, `benign_fp.csv`, `ml_thresholds.csv`,
+`ml_curves.csv`, `overhead.csv`) and `docs/results/figures/` the PNG charts. The
+per-scenario table answers "did we catch each attack, by which layer, and how fast";
+the ablation answers "what does each layer add"; the benign table answers "how many
+false positives per hour"; the ML tables show the precision/recall trade-off that
+motivates `ml_signal_min_score: 0.995` and advisory-only ML. Remember all data is
+synthetic and ML alone never raises an incident (`ml_can_raise_incident_alone: false`).
+
+**How to test.**
+
+```bash
+pytest -q tests/test_eval.py
+```
+
 ## E1: CUDA environment and GPU training
 
 **What it does.** The default torch wheel in `requirements.txt` is a CUDA 12.6
