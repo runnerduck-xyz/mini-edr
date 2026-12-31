@@ -156,6 +156,15 @@ without running the experiment, `--out-dir` selects the output directory).
   sha256) and registers the dataset in `data/registry.json`.
 - `scripts/update_history_registry.py` regenerates Data/Model registry tables in
   HISTORY.md between `<!-- REGISTRY:START -->` and `<!-- REGISTRY:END -->`.
+- `attacks/` (S12b): safe shell simulations of the A01-A11 lab scenarios:
+  `python -m attacks.run --scenario <id> [--lab-ip IP] [--sandbox DIR] [--log PATH]
+  [--dry-run] [--keep] [--timeout S]` (`--list` shows id, ATT&CK techniques and
+  expected rule/chain detections). Commands run with `HOME` inside a per-run sandbox
+  under `/tmp/edr_sandbox` (removed after the run unless `--keep`); `--lab-ip` must be
+  loopback or RFC1918. Start/end JSON records (`event`, `run_id`, `scenario`,
+  `techniques`, `expected_detections`, `exit_codes`, `cleaned_up`) are appended to
+  config `attack_log_path` (default `data/attack_runs.jsonl`). Real execution needs
+  bash; `--dry-run` prints the plan without touching disk or the log.
 
 
 ## 16. ML layer L4 (S9)

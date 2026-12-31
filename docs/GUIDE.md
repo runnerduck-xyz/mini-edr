@@ -7,8 +7,8 @@ how to read its output and how to test it.
 
 1. `README.md` quick start + one-command demo (`python scripts/demo_e2e.py`).
 2. `docs/architecture.md` — how all pieces fit together (Mermaid diagrams, API, data model).
-3. This guide, stage by stage: S4 -> S5 -> S6 -> S7 -> S8 -> S9 -> S10 -> S11 -> S12 -> W2
-   -> E1 -> L1.
+3. This guide, stage by stage: S4 -> S5 -> S6 -> S7 -> S8 -> S9 -> S10 -> S11 -> S12 -> S12b
+   -> W2 -> E1 -> L1.
 4. `docs/RESULTS.md` — generated evaluation numbers (per-scenario detection, ablation,
    benign false positives, ML by threshold, overhead).
 5. `notebooks/M0`–`M13` — one runnable notebook per milestone (start with `M0`, end with
@@ -466,6 +466,36 @@ synthetic and ML alone never raises an incident (`ml_can_raise_incident_alone: f
 ```bash
 pytest -q tests/test_eval.py
 ```
+
+## S12b: Attack simulation package (`attacks/`)
+
+**What it does.** `attacks/scenarios.py` defines safe shell simulations for the 11 attack scenarios `A01`–`A11` (same ids as the simulator) with their MITRE ATT&CK techniques and the rule/chain ids the lab should trigger. `attacks/run.py` executes one scenario:
+
+- every command runs with `HOME` inside a per-run sandbox folder (default under `/tmp/edr_sandbox`) and `cwd` = that folder; the folder is removed afterwards unless `--keep`;
+- `--lab-ip` is validated and must be loopback or RFC1918 (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`); anything else is refused before any command runs;
+- start and end records (`run_id`, scenario, techniques, expected detections, commands, exit codes, `cleaned_up`) are appended to `data/attack_runs.jsonl` (config key `attack_log_path`);
+- A02 temporarily adds one line to the invoking user's crontab and restores (or removes) it in its cleanup steps; A03/A09 use the sandbox `HOME`; A04/A10 start sandbox HTTP + callback listeners on `--lab-ip`;
+- real execution runs only on Linux with bash (refused on other platforms); `--dry-run` prints the exact command plan without touching disk or the log and works everywhere.
+
+**How to run.**
+
+```bash
+python -m attacks.run --list                      # 11 scenarios, techniques, expected detections
+python -m attacks.run --scenario A04 --dry-run    # print the commands, run nothing (works on Windows)
+python -m attacks.run --scenario A06              # run on the Ubuntu victim VM
+python -m attacks.run --scenario A04 --lab-ip 192.168.150.100 --keep
+python -m attacks.run --scenario A10 --timeout 240 # A10 sleeps 30 s + 60 s between steps
+```
+
+**How to read the output.** Each step prints `[exit code] $ command` plus short stdout/stderr. Exit code 0 is success; A02/A11 steps that need optional tools (`crontab`, `gcc`, `gdb`, `nc`, `iptables`, `useradd`) may be nonzero without stopping the run. The log has one `start` and one `end` JSON line per run, both with the same `run_id`. `--list` shows the expected detections (`Rxxx` rules, `Cxxx` chains).
+
+**How to test.**
+
+```bash
+pytest -q tests/test_attacks.py
+```
+
+Dry-run, IP validation, scenario definitions, logging and cleanup are tested on any platform; the real bash execution test is skipped outside Linux.
 
 ## W2: End-to-end demo (backend + ML models + responder + dashboard)
 

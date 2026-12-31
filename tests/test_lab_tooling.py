@@ -402,6 +402,8 @@ def test_build_bundle_contains_agent_inputs_and_checksums() -> None:
         "agent/responder.py",
         "agent/heartbeat.py",
         "agent/sensors/auditd_sensor.py",
+        "attacks/run.py",
+        "attacks/scenarios.py",
         "config.yaml",
         "requirements-agent.txt",
         "rules/allowlist.yml",

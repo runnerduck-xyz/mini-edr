@@ -61,6 +61,8 @@ tree_stop_set: ["systemd", "init", "sshd", "login", "gdm*", "lightdm", "sddm", "
 datasets_dir: "data/datasets"
 registry_path: "data/registry.json"
 benign_log_path: "data/benign_runs.jsonl"
+# S12: log of lab attack simulations (`python -m attacks.run`), one JSON line per start/end.
+attack_log_path: "data/attack_runs.jsonl"
 # Local web page fetched by the benign "curl localhost" activity (override with --web-target).
 benign_web_target: "http://localhost/"
 

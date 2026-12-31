@@ -91,6 +91,7 @@ flowchart LR
 | Dashboard | `dashboard/app.py`, `dashboard/client.py`, `dashboard/pages/*.py` | Streamlit, API-only (`X-API-Key`), six pages |
 | Data tooling | `eval/catalog_tool.py`, `eval/catalogs/`, `eval/simulator.py`, `ml/export_dataset.py` | curated command catalogs, deterministic synthetic labeled streams, parquet dataset export + registry |
 | Evaluation | `eval/run.py` | per-scenario detection, ablation, benign FP, ML threshold sweep, overhead → `docs/results/`, `docs/RESULTS.md` |
+| Attack simulations | `attacks/scenarios.py`, `attacks/run.py` | safe sandboxed shell simulations of A01–A11 (ATT&CK ids + expected detections), RFC1918/loopback targets only, start/end log in `data/attack_runs.jsonl`, `--dry-run` |
 | Demo | `scripts/demo_e2e.py` | real backend + synthetic stream + approvals + responder dry-run + dashboard AppTest |
 
 ## 3. Detection pipeline (per ingest batch)
@@ -133,7 +134,7 @@ Key properties:
 
 | Layer | Signal layer | `rule_id` examples | Score | Notes |
 |---|---|---|---|---|
-| L1 IOC | `ioc` | `IOC-IP`, `IOC-DOMAIN`, `IOC-SHA256` | 0.95 | lists in `rules/ioc/`; empty by default |
+| L1 IOC | `ioc` | `IOC-IP`, `IOC-DOMAIN`, `IOC-SHA256` | 0.95 | lists in `rules/ioc/`; ships two clearly-marked synthetic demo IPs (`45.33.32.156`, `45.33.32.157`) and `evil.example` used by the simulator — replace with your threat feed |
 | L2 Rules | `rule` | `R001`–`R025` | per rule (0.45–0.90) | YAML in `rules/rules/`; each rule has a positive/negative fixture in `tests/fixtures/rules/` |
 | L3 Chains | `chain` | `C001` download→chmod→exec→connect, `C002` recon burst, `C003` shell→persistence write | 0.75–0.95 | YAML in `rules/chains/`; state per `(host, tree_root)` |
 | L4 ML | `ml` | `ML-iforest`, `ML-seq` | calibrated [0,1] | one `MLDetector` per id in `ml_models`; threshold `ml_signal_min_score` (0.995) |
@@ -287,7 +288,7 @@ Environment variables: `EDR_API_KEY` (required backend/agent key), `EDR_DB_PATH`
 
 ## 11. Reproducibility
 
-- `python -m pytest` runs the full suite (Windows demo host: 327 passed, 28 skipped —
+- `python -m pytest` runs the full suite (Windows demo host: 350 passed, 29 skipped —
   Linux/root/symlink-only tests skip explicitly with a reason).
 - `python -m eval.run` regenerates `docs/results/*` and `docs/RESULTS.md`.
 - `python scripts/demo_e2e.py` runs the live end-to-end demo.

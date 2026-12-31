@@ -380,6 +380,37 @@ metrics, device) and registers the model in `data/registry.json`. Check
 
 ---
 
+## 11b. Optional: attack simulations on the victim (S12b)
+
+The bundle includes the safe `attacks/` package (it is standard-library only). Run the
+simulations **inside `victim-01`** so the agent sees them, using a sandbox under
+`/tmp/edr_sandbox` (the agent's `file_watch` already covers `/tmp/edr_sandbox`).
+
+```bash
+# inside victim-01 (e.g. via the NAT address or the VM console)
+cd /opt/mini-edr
+python3 -m attacks.run --list                       # 11 scenarios + expected detections
+python3 -m attacks.run --scenario A04 --dry-run    # print the exact commands, run nothing
+python3 -m attacks.run --scenario A06              # recon burst (fast, no network)
+python3 -m attacks.run --scenario A04 --lab-ip 127.0.0.1
+# keep a sandbox for inspection:
+python3 -m attacks.run --scenario A06 --keep --log /opt/mini-edr/data/attack_runs.jsonl
+```
+
+Notes:
+- `--lab-ip` must be loopback or RFC1918; the runner refuses anything else.
+- Every run appends `start` and `end` records (`run_id`, scenario, techniques, expected
+  detections, commands, exit codes, `cleaned_up`) to `data/attack_runs.jsonl` (pass
+  `--log` if `/opt/mini-edr/data` is not writable by your user).
+- A04/A10 start sandbox HTTP + callback listeners on `--lab-ip`; C001's last step needs
+  a public destination, so on the private `edr-lab` network expect `R002`/`R004` but
+  not `C001`.
+- A02 temporarily adds one line to the invoking user's crontab and restores it.
+- Watch the results on the host dashboard (Incidents / Detection coverage) or with
+  `curl -H "X-API-Key: $EDR_API_KEY" http://192.168.150.1:8000/signals`.
+
+---
+
 ## 12. Reset or repeat a run
 
 ```bash

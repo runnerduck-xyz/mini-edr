@@ -35,6 +35,7 @@ PATH_KEYS = (
     "datasets_dir",
     "registry_path",
     "benign_log_path",
+    "attack_log_path",
     "models_dir",
     "quarantine_dir",
     "state_dir",
@@ -80,6 +81,8 @@ DEFAULTS: dict[str, Any] = {
     "datasets_dir": "data/datasets",
     "registry_path": "data/registry.json",
     "benign_log_path": "data/benign_runs.jsonl",
+    # S12: attack simulation runs log (start/end/run_id per run).
+    "attack_log_path": "data/attack_runs.jsonl",
     "benign_web_target": "http://localhost/",
     "models_dir": "models",
     # S9: ML layer. `ml_models` lists the model ids (or absolute paths) under

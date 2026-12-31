@@ -354,3 +354,17 @@ def test_response_endpoints_require_api_key(db_path: Path) -> None:
     ]:
         response = getattr(client, method)(path)
         assert response.status_code == 401
+
+
+def test_demo_s10_runs_in_dry_run(capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.demo_s10 import main as demo_main
+
+    assert demo_main() == 0
+    out = capsys.readouterr().out
+    assert "1) policy class: respond" in out
+    assert "2) actions waiting for approval: 3" in out
+    assert "5) response log statuses:" in out
+    # Responder dry-run only: nothing is ever enforced/completed.
+    assert "dry_run" in out
+    assert "'completed'" not in out
+    assert "would isolate host" in out

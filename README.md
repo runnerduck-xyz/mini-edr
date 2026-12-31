@@ -20,7 +20,7 @@ policy/responder (dry-run default), Streamlit dashboard, curated synthetic data,
 evaluation harness and the end-to-end demo.
 
 Latest verification on the demo host (Windows 11, Python 3.13.9, RTX 3070 Laptop):
-`python -m pytest` -> **327 passed, 28 skipped** (skips are Linux-only, root-only or
+`python -m pytest` -> **350 passed, 29 skipped** (skips are Linux-only, root-only or
 symlink-privilege tests with explicit reasons); `ruff check .` clean; all notebooks
 `M0`–`M13` execute top to bottom.
 
@@ -88,8 +88,8 @@ Full generated report with tables and figures: [`docs/RESULTS.md`](docs/RESULTS.
 | Benign-only streams, all layers | **0 incidents/hour**, 0.89 ML signals/hour (0 rule/chain signals) |
 | `seq-synth-v2` | ROC AUC 0.941, recall 0.81, precision 0.981, benign alert rate 0.0021 @ threshold 0.995 |
 | `iforest-synth-v2` | ROC AUC 0.731, recall 0.06, precision 1.0, benign alert rate 0.0 @ threshold 0.995 |
-| Backend overhead, all layers | 3.17 ms/event (1971 events, after warm-up) |
-| End-to-end demo | 328 synthetic events -> 80 signals -> 10 incidents, 6/6 dashboard pages OK |
+| Backend overhead, all layers | 3.44 ms/event (1971 events, after warm-up) |
+| End-to-end demo | 328 synthetic events -> 81 signals -> 10 incidents, 6/6 dashboard pages OK |
 
 ML is advisory by default (`ml_can_raise_incident_alone: false`): a lone ML signal is
 stored but never raises an incident. The numbers come from **synthetic** streams and
@@ -109,7 +109,8 @@ agent sensors -> normalizer -> Event -> sender -> POST /ingest -> SQLite
 
 Detection layers:
 
-- **L1 IOC**: known-bad IPs, domains, executable sha256 hashes (`rules/ioc/`).
+- **L1 IOC**: known-bad IPs, domains, executable sha256 hashes (`rules/ioc/`; ships two
+  clearly-marked synthetic demo IPs used by the simulator, replace with your own feed).
 - **L2 rules**: 25 Sigma-style YAML rules (`rules/rules/*.yml`), field AND / list OR /
   globs / `not` / regex safety.
 - **L3 chains**: ordered multi-step behavior inside `window_seconds` in one process
@@ -227,6 +228,21 @@ psutil vs auditd):
 ```bash
 sudo -E "$(command -v python)" scripts/coverage_experiment.py --help
 sudo -E "$(command -v python)" scripts/coverage_experiment.py
+```
+
+### Attack simulations (Linux lab VM)
+
+`attacks/` holds safe shell simulations of the 11 attack scenarios (`A01`–`A11`) with
+their ATT&CK techniques and expected rule/chain detections. They run only inside a
+sandbox under `/tmp/edr_sandbox` (sandbox `HOME`), refuse non-RFC1918 target IPs, clean
+up afterwards, and append start/end records (`run_id`, commands, exit codes) to
+`data/attack_runs.jsonl`:
+
+```bash
+python -m attacks.run --list
+python -m attacks.run --scenario A04 --dry-run   # print the exact commands, run nothing
+python -m attacks.run --scenario A06             # run on the lab VM (needs bash)
+python -m attacks.run --scenario A04 --lab-ip 192.168.150.100 --keep
 ```
 
 ### Responder (dry-run by default)

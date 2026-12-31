@@ -1,2 +1,8 @@
-# Known-bad domains, one per line (matched in command lines).
+# Known-bad domains, one per line (matched in command lines, with boundaries so
+# evil.example does not match notevil.example).
 # Example: evil.example
+#
+# SYNTHETIC DEMO INDICATOR (not a real domain; .example is reserved by RFC 2606).
+# The simulator's synthetic attack commands do not reference domains, so this entry
+# only exists to show the file format; replace it with your own list.
+evil.example

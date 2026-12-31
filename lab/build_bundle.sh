@@ -14,7 +14,7 @@ STAGE="$(mktemp -d /tmp/edr-agent-bundle.XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 
 echo "mini-edr agent bundle build:"
-echo "  1. stage agent/, rules/, scripts/audit/, scripts/benign_activity.py,"
+echo "  1. stage agent/, attacks/, rules/, scripts/audit/, scripts/benign_activity.py,"
 echo "     lab/ (systemd units + scripts), config template, requirements-agent.txt in $STAGE"
 echo "  2. write SHA256SUMS inside the bundle"
 echo "  3. create $OUT and $SIDECAR"
@@ -48,6 +48,9 @@ copy_tree() {
 }
 
 copy_tree agent
+# attacks/ is stdlib-only, so the victim VM can run the safe lab attack simulations
+# (`python3 -m attacks.run --scenario A0x`) without extra packages.
+copy_tree attacks
 copy_tree rules
 copy_tree scripts/audit
 copy_tree lab

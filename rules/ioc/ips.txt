@@ -1,2 +1,9 @@
 # Known-bad IPv4/IPv6 addresses, one per line.
 # Example: 203.0.113.66
+#
+# SYNTHETIC DEMO INDICATORS: these are the attacker download-server addresses used by
+# eval/simulator.py (scenarios A04, A10, A11). They are NOT a threat intelligence feed;
+# replace them with your own list in production. Kept non-empty so the L1 IOC layer is
+# exercised in the synthetic evaluation and the demo.
+45.33.32.156
+45.33.32.157

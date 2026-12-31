@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from backend.correlation.store import write_incident
 from backend.policy import engine as policy
 from backend.policy import store as responses
 from backend.storage import db
-from agent.responder import execute_command, read_proc_start_time
+from agent.responder import execute_command, read_proc_start_time, result_status
 
 
 def make_signal(layer: str, score: float, process_key: str) -> dict[str, Any]:
@@ -46,11 +47,16 @@ def main() -> int:
         payload = root / "payload.bin"
         payload.write_bytes(b"synthetic demo payload")
         sha = hashlib.sha256(payload.read_bytes()).hexdigest()
-        # Use this demo process itself so the /proc start-time guard really verifies;
-        # execution stays DRY-RUN, so nothing is killed.
+        # Use this demo process itself so the /proc start-time guard really verifies on
+        # Linux; execution stays DRY-RUN, so nothing is killed. On platforms without
+        # /proc (Windows) fall back to the current time: the kill dry-run is then
+        # refused by the guard, while quarantine/isolate dry-runs still demonstrate
+        # the policy, approval and response flow.
         pid = os.getpid()
         start_time = read_proc_start_time(pid)
-        assert start_time is not None
+        if start_time is None:
+            start_time = round(time.time(), 3)
+            print("note: /proc is not available here; kill_process dry-run will be refused by the guard")
         process_key = f"demo-host:{pid}:{start_time:.3f}"
         with db.connect_db(db_path) as conn:
             conn.execute(
@@ -108,10 +114,11 @@ def main() -> int:
         print("3) agent polled commands:", [c["action"] for c in commands])
         for command in commands:
             outcome = execute_command(command, cfg, enforce=False, printer=lambda line: print("   nft:", line))
-            print("4) dry-run result:", command["action"], "->", outcome["detail"])
+            status = result_status(outcome)
+            print("4) dry-run result:", command["action"], f"({status})", "->", outcome["detail"])
             responses.record_result(
                 command["response_id"],
-                status="dry_run",
+                status=status,
                 result=outcome,
                 detail=outcome["detail"],
                 db_path=db_path,

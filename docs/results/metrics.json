@@ -65,7 +65,7 @@
       "scenarios_total": 11
     },
     {
-      "attack_signals": 55,
+      "attack_signals": 61,
       "benign_events": 4904,
       "benign_fp_incidents_per_hour": 0.0,
       "benign_fp_signals_per_hour": 0.0,
@@ -81,7 +81,7 @@
       "scenarios_total": 11
     },
     {
-      "attack_signals": 157,
+      "attack_signals": 163,
       "benign_events": 4904,
       "benign_fp_incidents_per_hour": 0.0,
       "benign_fp_signals_per_hour": 0.8916,
@@ -369,7 +369,7 @@
       0.999
     ]
   },
-  "elapsed_seconds": 113.75,
+  "elapsed_seconds": 117.53,
   "environment": {
     "cpu_count": 16,
     "cuda_available": true,
@@ -388,7 +388,7 @@
     "overhead": "figures\\overhead.png",
     "per_scenario": "figures\\per_scenario.png"
   },
-  "generated_at": "2026-12-31T19:16:47Z",
+  "generated_at": "2026-12-31T20:56:42Z",
   "harness": "eval/run.py",
   "ml": {
     "combined": {
@@ -26965,82 +26965,82 @@
   },
   "overhead": [
     {
-      "cpu_ms_per_event": 1.8154,
-      "cpu_seconds": 3.5781,
+      "cpu_ms_per_event": 1.8867,
+      "cpu_seconds": 3.7188,
       "events": 1971,
       "layers": "rules",
-      "model_load_seconds": 0.0218,
-      "ms_per_event": 1.8309,
-      "rss_after_mb": 1026.02,
-      "rss_before_mb": 1026.02,
+      "model_load_seconds": 0.0223,
+      "ms_per_event": 1.915,
+      "rss_after_mb": 1025.7,
+      "rss_before_mb": 1025.69,
       "rss_delta_mb": 0.0,
       "signals": 86,
-      "wall_seconds": 3.6086
+      "wall_seconds": 3.7744
     },
     {
-      "cpu_ms_per_event": 0.658,
-      "cpu_seconds": 1.2969,
+      "cpu_ms_per_event": 0.6659,
+      "cpu_seconds": 1.3125,
       "events": 1971,
       "layers": "chains",
-      "model_load_seconds": 0.0266,
-      "ms_per_event": 0.6792,
-      "rss_after_mb": 1026.02,
-      "rss_before_mb": 1026.02,
+      "model_load_seconds": 0.0279,
+      "ms_per_event": 0.7174,
+      "rss_after_mb": 1025.7,
+      "rss_before_mb": 1025.7,
       "rss_delta_mb": 0.0,
       "signals": 16,
-      "wall_seconds": 1.3387
+      "wall_seconds": 1.4139
     },
     {
-      "cpu_ms_per_event": 2.291,
-      "cpu_seconds": 4.5156,
+      "cpu_ms_per_event": 2.3227,
+      "cpu_seconds": 4.5781,
       "events": 1971,
       "layers": "ml",
-      "model_load_seconds": 0.0987,
-      "ms_per_event": 2.2966,
-      "rss_after_mb": 1026.06,
-      "rss_before_mb": 1026.04,
-      "rss_delta_mb": 0.03,
+      "model_load_seconds": 0.1024,
+      "ms_per_event": 2.3414,
+      "rss_after_mb": 1025.71,
+      "rss_before_mb": 1025.7,
+      "rss_delta_mb": 0.01,
       "signals": 169,
-      "wall_seconds": 4.5267
+      "wall_seconds": 4.6148
     },
     {
-      "cpu_ms_per_event": 1.8392,
-      "cpu_seconds": 3.625,
+      "cpu_ms_per_event": 1.9343,
+      "cpu_seconds": 3.8125,
       "events": 1971,
       "layers": "rules+chains",
-      "model_load_seconds": 0.0272,
-      "ms_per_event": 1.9068,
-      "rss_after_mb": 1026.07,
-      "rss_before_mb": 1026.07,
+      "model_load_seconds": 0.028,
+      "ms_per_event": 1.9928,
+      "rss_after_mb": 1025.7,
+      "rss_before_mb": 1025.7,
       "rss_delta_mb": 0.0,
       "signals": 102,
-      "wall_seconds": 3.7583
+      "wall_seconds": 3.9278
     },
     {
-      "cpu_ms_per_event": 1.863,
-      "cpu_seconds": 3.6719,
+      "cpu_ms_per_event": 2.0215,
+      "cpu_seconds": 3.9844,
       "events": 1971,
       "layers": "ioc+rules+chains",
-      "model_load_seconds": 0.0269,
-      "ms_per_event": 1.8995,
-      "rss_after_mb": 1026.07,
-      "rss_before_mb": 1026.07,
+      "model_load_seconds": 0.0274,
+      "ms_per_event": 2.0931,
+      "rss_after_mb": 1025.7,
+      "rss_before_mb": 1025.7,
       "rss_delta_mb": 0.0,
-      "signals": 102,
-      "wall_seconds": 3.7439
+      "signals": 115,
+      "wall_seconds": 4.1254
     },
     {
-      "cpu_ms_per_event": 3.0758,
-      "cpu_seconds": 6.0625,
+      "cpu_ms_per_event": 3.3057,
+      "cpu_seconds": 6.5156,
       "events": 1971,
       "layers": "ioc+rules+chains+ml",
-      "model_load_seconds": 0.1048,
-      "ms_per_event": 3.1723,
-      "rss_after_mb": 1026.09,
-      "rss_before_mb": 1026.08,
-      "rss_delta_mb": 0.02,
-      "signals": 271,
-      "wall_seconds": 6.2526
+      "model_load_seconds": 0.108,
+      "ms_per_event": 3.4426,
+      "rss_after_mb": 1025.77,
+      "rss_before_mb": 1025.7,
+      "rss_delta_mb": 0.07,
+      "signals": 284,
+      "wall_seconds": 6.7853
     }
   ],
   "per_scenario": [
@@ -27801,16 +27801,16 @@
       "events": 14,
       "incidents": 2,
       "layers": "ioc+rules+chains",
-      "layers_fired": "chain:C001;rule:R002;rule:R004",
-      "max_time_to_detect_s": 4.36,
-      "mean_time_to_detect_s": 3.924,
-      "median_time_to_detect_s": 3.924,
-      "min_time_to_detect_s": 3.488,
+      "layers_fired": "chain:C001;ioc:IOC-IP;rule:R002;rule:R004",
+      "max_time_to_detect_s": 0.963,
+      "mean_time_to_detect_s": 0.908,
+      "median_time_to_detect_s": 0.908,
+      "min_time_to_detect_s": 0.854,
       "scenario": "A04_download_exec_connect",
       "session_detection_rate": 1.0,
       "sessions": 2,
       "sessions_detected": 2,
-      "signals": 6
+      "signals": 10
     },
     {
       "detected": false,
@@ -27897,16 +27897,16 @@
       "events": 18,
       "incidents": 2,
       "layers": "ioc+rules+chains",
-      "layers_fired": "rule:R014;rule:R015",
-      "max_time_to_detect_s": 41.891,
-      "mean_time_to_detect_s": 37.236,
-      "median_time_to_detect_s": 37.236,
-      "min_time_to_detect_s": 32.581,
+      "layers_fired": "ioc:IOC-IP;rule:R014;rule:R015",
+      "max_time_to_detect_s": 1.354,
+      "mean_time_to_detect_s": 1.109,
+      "median_time_to_detect_s": 1.109,
+      "min_time_to_detect_s": 0.864,
       "scenario": "A10_slow_and_low",
       "session_detection_rate": 1.0,
       "sessions": 2,
       "sessions_detected": 2,
-      "signals": 8
+      "signals": 10
     },
     {
       "detected": true,
@@ -27977,7 +27977,7 @@
       "events": 14,
       "incidents": 2,
       "layers": "ioc+rules+chains+ml",
-      "layers_fired": "chain:C001;ml:ML-seq;rule:R002;rule:R004",
+      "layers_fired": "chain:C001;ioc:IOC-IP;ml:ML-seq;rule:R002;rule:R004",
       "max_time_to_detect_s": 0.963,
       "mean_time_to_detect_s": 0.908,
       "median_time_to_detect_s": 0.908,
@@ -27986,7 +27986,7 @@
       "session_detection_rate": 1.0,
       "sessions": 2,
       "sessions_detected": 2,
-      "signals": 14
+      "signals": 18
     },
     {
       "detected": true,
@@ -28073,16 +28073,16 @@
       "events": 18,
       "incidents": 2,
       "layers": "ioc+rules+chains+ml",
-      "layers_fired": "ml:ML-iforest;ml:ML-seq;rule:R014;rule:R015",
-      "max_time_to_detect_s": 41.891,
-      "mean_time_to_detect_s": 21.377,
-      "median_time_to_detect_s": 21.377,
+      "layers_fired": "ioc:IOC-IP;ml:ML-iforest;ml:ML-seq;rule:R014;rule:R015",
+      "max_time_to_detect_s": 1.354,
+      "mean_time_to_detect_s": 1.109,
+      "median_time_to_detect_s": 1.109,
       "min_time_to_detect_s": 0.864,
       "scenario": "A10_slow_and_low",
       "session_detection_rate": 1.0,
       "sessions": 2,
       "sessions_detected": 2,
-      "signals": 21
+      "signals": 23
     },
     {
       "detected": true,

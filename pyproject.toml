@@ -29,6 +29,7 @@ packages = [
     "backend.policy",
     "ml",
     "eval",
+    "attacks",
     "dashboard",
     "dashboard.pages",
     "scripts",
