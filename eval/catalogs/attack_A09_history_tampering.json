@@ -1,0 +1,60 @@
+{
+  "category": "attack:A09_history_tampering",
+  "kind": "attack",
+  "profile": null,
+  "scenario": "A09_history_tampering",
+  "description": "anti-forensics: clear or disable shell history",
+  "model": "huihui_ai/qwen2.5-coder-abliterate:7b",
+  "prompt_version": 1,
+  "generated_at": "2026-12-31T18:08:32Z",
+  "entries": [
+    {
+      "role": "command",
+      "exe": "/bin/bash",
+      "cmdline": "history -c",
+      "tags": [
+        "anti-forensics"
+      ]
+    },
+    {
+      "role": "command",
+      "exe": "/bin/bash",
+      "cmdline": "bash -c 'history -c'",
+      "tags": [
+        "anti-forensics"
+      ]
+    },
+    {
+      "role": "command",
+      "exe": "/usr/bin/rm",
+      "cmdline": "rm {HOME}/.bash_history",
+      "tags": [
+        "anti-forensics"
+      ]
+    },
+    {
+      "role": "command",
+      "exe": "/usr/bin/rm",
+      "cmdline": "rm /root/.bash_history",
+      "tags": [
+        "anti-forensics"
+      ]
+    },
+    {
+      "role": "command",
+      "exe": "/bin/bash",
+      "cmdline": "unset HISTFILE",
+      "tags": [
+        "anti-forensics"
+      ]
+    },
+    {
+      "role": "command",
+      "exe": "/bin/bash",
+      "cmdline": "bash -c 'unset HISTFILE'",
+      "tags": [
+        "anti-forensics"
+      ]
+    }
+  ]
+}

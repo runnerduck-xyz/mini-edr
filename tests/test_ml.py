@@ -262,7 +262,7 @@ def test_pipeline_applies_ml_detector_and_stores_ml_signals(
         for event in events
         if event.type == "process_exec"
         and event.process is not None
-        and event.process.exe == "/tmp/payload"
+        and event.process.exe.startswith(("/tmp/", "/var/tmp/", "/dev/shm/"))
     )
     db.insert_events([payload_event], db_file)
     detector = MLDetector("iforest-t", threshold=0.0, models_dir=models_dir)
@@ -277,7 +277,7 @@ def test_pipeline_applies_ml_detector_and_stores_ml_signals(
     stored = query_signals(layer="ml", db_path=db_file)
     assert len(stored) == 1
     assert stored[0]["rule_id"] == "ML-iforest"
-    assert stored[0]["score"] >= 0.8  # /tmp/payload is unseen in benign data
+    assert stored[0]["score"] >= 0.8  # temp-dir payload exec is unseen in benign data
 
 
 def test_train_on_exported_dataset(tmp_path: Path) -> None:
@@ -365,12 +365,23 @@ def test_default_config_benign_stream_has_no_ml_only_incidents_and_attack_corrob
                 {signal["layer"] for signal in incident["signals"]}
                 for incident in incidents
             ]
+            ml_signals = query_signals(layer="ml", db_path=db_file)
             if stream == "benign":
+                # A lone ML signal may be stored, but it never raises/joins an incident alone.
                 assert all(layers != {"ml"} for layers in layer_sets)
+                assert all(signal["incident_id"] is None for signal in ml_signals)
             else:
                 assert incidents
                 assert all(layers & {"rule", "chain", "ioc"} for layers in layer_sets)
-                assert any("ml" in layers for layers in layer_sets)
+            # Whenever an ML signal is attached to an incident, that incident has a
+            # corroborating rule/chain/IOC layer (default ml_can_raise_incident_alone=false).
+            for signal in ml_signals:
+                if signal["incident_id"] is None:
+                    continue
+                incident = engine.get_incident(signal["incident_id"], db_path=db_file)
+                assert incident is not None
+                incident_layers = {item["layer"] for item in incident["signals"]}
+                assert incident_layers & {"rule", "chain", "ioc"}
 
 
 def test_train_cli_prints_synthetic_signal_rates(

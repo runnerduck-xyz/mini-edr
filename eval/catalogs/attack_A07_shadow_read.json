@@ -1,0 +1,81 @@
+{
+  "category": "attack:A07_shadow_read",
+  "kind": "attack",
+  "profile": null,
+  "scenario": "A07_shadow_read",
+  "description": "credential access by reading /etc/shadow",
+  "model": "huihui_ai/qwen2.5-coder-abliterate:7b",
+  "prompt_version": 1,
+  "generated_at": "2026-12-31T18:08:17Z",
+  "entries": [
+    {
+      "role": "read",
+      "exe": "/usr/bin/cat",
+      "cmdline": "cat /etc/shadow",
+      "tags": [
+        "read"
+      ]
+    },
+    {
+      "role": "read",
+      "exe": "/usr/bin/head",
+      "cmdline": "head -n 5 /etc/shadow",
+      "tags": [
+        "read",
+        "partial"
+      ]
+    },
+    {
+      "role": "read",
+      "exe": "/usr/bin/tail",
+      "cmdline": "tail -n 3 /etc/shadow",
+      "tags": [
+        "read",
+        "partial"
+      ]
+    },
+    {
+      "role": "read",
+      "exe": "/usr/bin/grep",
+      "cmdline": "grep root /etc/shadow",
+      "tags": [
+        "search"
+      ]
+    },
+    {
+      "role": "read",
+      "exe": "/usr/bin/less",
+      "cmdline": "less /etc/shadow",
+      "tags": [
+        "read",
+        "interactive"
+      ]
+    },
+    {
+      "role": "read",
+      "exe": "/usr/bin/more",
+      "cmdline": "more /etc/shadow",
+      "tags": [
+        "read",
+        "interactive"
+      ]
+    },
+    {
+      "role": "read",
+      "exe": "/usr/bin/awk",
+      "cmdline": "awk -F: '{print $1}' /etc/shadow",
+      "tags": [
+        "extract"
+      ]
+    },
+    {
+      "role": "read",
+      "exe": "/usr/bin/sed",
+      "cmdline": "sed -n '1,5p' /etc/shadow",
+      "tags": [
+        "read",
+        "partial"
+      ]
+    }
+  ]
+}

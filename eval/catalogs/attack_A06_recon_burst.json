@@ -1,0 +1,110 @@
+{
+  "category": "attack:A06_recon_burst",
+  "kind": "attack",
+  "profile": null,
+  "scenario": "A06_recon_burst",
+  "description": "fast host discovery burst (four commands within a minute)",
+  "model": "huihui_ai/qwen2.5-coder-abliterate:7b",
+  "prompt_version": 1,
+  "generated_at": "2026-12-31T18:08:11Z",
+  "entries": [
+    {
+      "role": "recon",
+      "exe": "/usr/bin/whoami",
+      "cmdline": "/usr/bin/whoami",
+      "tags": [
+        "recon"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/id",
+      "cmdline": "/usr/bin/id",
+      "tags": [
+        "recon",
+        "user"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/uname",
+      "cmdline": "/usr/bin/uname -a",
+      "tags": [
+        "recon",
+        "system"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/hostname",
+      "cmdline": "/usr/bin/hostname",
+      "tags": [
+        "recon",
+        "network"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/sbin/ifconfig",
+      "cmdline": "/usr/sbin/ifconfig",
+      "tags": [
+        "recon",
+        "network"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/ip",
+      "cmdline": "/usr/bin/ip addr show",
+      "tags": [
+        "recon",
+        "network"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/netstat",
+      "cmdline": "/usr/bin/netstat -antp",
+      "tags": [
+        "recon",
+        "network"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/ss",
+      "cmdline": "/usr/bin/ss -tulpn",
+      "tags": [
+        "recon",
+        "network"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/w",
+      "cmdline": "/usr/bin/w",
+      "tags": [
+        "recon",
+        "user"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/who",
+      "cmdline": "/usr/bin/who",
+      "tags": [
+        "recon",
+        "user"
+      ]
+    },
+    {
+      "role": "recon",
+      "exe": "/usr/bin/crontab",
+      "cmdline": "/usr/bin/crontab -l",
+      "tags": [
+        "recon",
+        "system"
+      ]
+    }
+  ]
+}

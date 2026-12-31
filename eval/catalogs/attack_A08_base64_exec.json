@@ -1,0 +1,77 @@
+{
+  "category": "attack:A08_base64_exec",
+  "kind": "attack",
+  "profile": null,
+  "scenario": "A08_base64_exec",
+  "description": "decode a base64 payload and pipe it to a shell",
+  "model": "huihui_ai/qwen2.5-coder-abliterate:7b",
+  "prompt_version": 1,
+  "generated_at": "2026-12-31T18:08:25Z",
+  "entries": [
+    {
+      "role": "decode",
+      "exe": "/bin/sh",
+      "cmdline": "sh -c 'echo YmFzaA== | base64 -d | sh'",
+      "tags": [
+        "decode",
+        "shell"
+      ]
+    },
+    {
+      "role": "decode",
+      "exe": "/bin/bash",
+      "cmdline": "bash -c 'echo ZWNobyB3b3JsZA== | base64 --decode | bash'",
+      "tags": [
+        "decode",
+        "bash"
+      ]
+    },
+    {
+      "role": "decode",
+      "exe": "/usr/bin/printf",
+      "cmdline": "printf '%s' \"YmFzaA==\" | base64 -d | sh",
+      "tags": [
+        "decode",
+        "shell",
+        "printf"
+      ]
+    },
+    {
+      "role": "decode",
+      "exe": "/bin/sh",
+      "cmdline": "sh -c 'echo cHl0aG9uOyB3b3JsZA== | base64 -d | sh'",
+      "tags": [
+        "decode",
+        "shell"
+      ]
+    },
+    {
+      "role": "decode",
+      "exe": "/bin/bash",
+      "cmdline": "bash -c 'echo ZWNobyAicHl0aG9uOyB3b3JsZA==\" | base64 --decode | bash'",
+      "tags": [
+        "decode",
+        "bash"
+      ]
+    },
+    {
+      "role": "decode",
+      "exe": "/usr/bin/printf",
+      "cmdline": "printf '%s' \"cHl0aG9uOyB3b3JsZA==\" | base64 -d | sh",
+      "tags": [
+        "decode",
+        "shell",
+        "printf"
+      ]
+    },
+    {
+      "role": "decode",
+      "exe": "/bin/sh",
+      "cmdline": "sh -c 'echo YmFzaA== | base64 -Xd | sh'",
+      "tags": [
+        "decode",
+        "shell"
+      ]
+    }
+  ]
+}

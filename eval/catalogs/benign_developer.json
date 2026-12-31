@@ -1,0 +1,153 @@
+{
+  "category": "benign:developer",
+  "kind": "benign",
+  "profile": "developer",
+  "scenario": null,
+  "description": "a software developer who works on a git project inside {WORKDIR} (building, testing, grepping, running local services)",
+  "model": "huihui_ai/qwen2.5-coder-abliterate:7b",
+  "prompt_version": 1,
+  "generated_at": "2026-12-31T18:06:52Z",
+  "entries": [
+    {
+      "exe": "/usr/bin/git",
+      "cmdline": "git status",
+      "net": null,
+      "tags": [
+        "version-control"
+      ]
+    },
+    {
+      "exe": "/usr/bin/python3",
+      "cmdline": "python3 {WORKDIR}/scripts/check.py",
+      "net": null,
+      "tags": [
+        "python",
+        "script"
+      ]
+    },
+    {
+      "exe": "/usr/bin/grep",
+      "cmdline": "grep -r 'TODO' {WORKDIR}",
+      "net": null,
+      "tags": [
+        "search",
+        "todo"
+      ]
+    },
+    {
+      "exe": "/usr/bin/make",
+      "cmdline": "make build",
+      "net": null,
+      "tags": [
+        "build"
+      ]
+    },
+    {
+      "exe": "/usr/bin/docker-compose",
+      "cmdline": "docker-compose up -d",
+      "net": {
+        "dst_ip": "127.0.0.1",
+        "dst_port": 8000
+      },
+      "tags": [
+        "docker",
+        "service"
+      ]
+    },
+    {
+      "exe": "/usr/bin/journalctl",
+      "cmdline": "journalctl -u myservice.service",
+      "net": null,
+      "tags": [
+        "logs",
+        "systemd"
+      ]
+    },
+    {
+      "exe": "/usr/bin/htop",
+      "cmdline": "htop",
+      "net": null,
+      "tags": [
+        "monitoring"
+      ]
+    },
+    {
+      "exe": "/usr/bin/curl",
+      "cmdline": "curl -I http://localhost:8080",
+      "net": {
+        "dst_ip": "127.0.0.1",
+        "dst_port": 8080
+      },
+      "tags": [
+        "http"
+      ]
+    },
+    {
+      "exe": "/usr/bin/python3",
+      "cmdline": "python3 -m unittest discover {WORKDIR}/tests",
+      "net": null,
+      "tags": [
+        "python",
+        "testing"
+      ]
+    },
+    {
+      "exe": "/usr/bin/clang",
+      "cmdline": "clang -o myprogram {WORKDIR}/src/myprogram.c",
+      "net": null,
+      "tags": [
+        "compiler"
+      ]
+    },
+    {
+      "exe": "/usr/bin/pip3",
+      "cmdline": "pip3 install -r requirements.txt",
+      "net": {
+        "dst_ip": "151.101.1.140",
+        "dst_port": 443
+      },
+      "tags": [
+        "python",
+        "package"
+      ]
+    },
+    {
+      "exe": "/usr/bin/systemctl",
+      "cmdline": "systemctl status apache2",
+      "net": null,
+      "tags": [
+        "service",
+        "apache"
+      ]
+    },
+    {
+      "exe": "/usr/bin/ssh-keygen",
+      "cmdline": "ssh-keygen -t rsa -b 4096",
+      "net": null,
+      "tags": [
+        "security",
+        "ssh"
+      ]
+    },
+    {
+      "exe": "/usr/bin/python3",
+      "cmdline": "python3 {WORKDIR}/scripts/data_analysis.py",
+      "net": null,
+      "tags": [
+        "python",
+        "script"
+      ]
+    },
+    {
+      "exe": "/usr/bin/psql",
+      "cmdline": "psql -h localhost -U myuser -d mydb",
+      "net": {
+        "dst_ip": "127.0.0.1",
+        "dst_port": 5432
+      },
+      "tags": [
+        "database"
+      ]
+    }
+  ]
+}

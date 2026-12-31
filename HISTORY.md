@@ -2,14 +2,15 @@
 
 ## Current status
 - Last updated: 2026-12-31
-- Last completed: W1 (Windows demo environment + cross-platform test compatibility) — tests green on Windows
-- Next: S8x (Ollama-curated command catalogs + enriched synthetic simulator with scenarios A09–A11)
+- Last completed: S8x (Ollama-curated command catalogs + enriched synthetic simulator with scenarios A09–A11)
+- Next: S9x (multi-model ML config + fresh v2 models trained on the enriched simulator)
 
-E1, F1 and L1 DONE; W1 DONE
+E1, F1 and L1 DONE; W1, S8x DONE
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-31 | S8x curated command catalogs + enriched synthetic simulator | `eval/catalog_tool.py` (CatalogEntry/Catalog/CatalogSpec, normalization collapsing `/home/<user>` to `{HOME}`, benign denylist, per-scenario validators mirroring rules/chains, curated A11 supplements, Ollama `generate\|validate\|list` CLI) + 13 committed catalogs in `eval/catalogs/` (3 benign profiles × 15 entries, 10 attack scenarios × 6–19 entries) generated with `huihui_ai/qwen2.5-coder-abliterate:7b` (strings only, never executed); `eval/simulator.py` rewritten: catalogs sampled deterministically, `{HOME}`/`{WORKDIR}` expanded per session, per-profile users, public attack IPs `45.33.32.156`/`.157` (R004/C001), rotation across catalog variants, new A09 history tampering (R017), A10 slow-and-low (catalog download → SUID find → 4 recon commands spaced 22–30 s so C002 must not fire), A11 evasion (LOTL styles); built-in fallbacks when catalogs are missing; `tests/test_simulator.py` rewritten, `tests/test_catalogs.py` added (catalog validation, benign filter, normalization, real-pipeline coverage per scenario over 6 seeds, benign 60-session stream = 0 signals/incidents); `notebooks/M8_data_tooling.ipynb` (catalogs table, filter demo, determinism, coverage table + plot, parquet export/registry); `tests/test_ml.py` updated for the new simulator | Windows: 313 passed, 28 skipped (Linux-only/root/symlink), ruff clean; exported SYNTHETIC dataset `synth-stream-v2` (570 events) registered with sha256 |
 | 2026-12-31 | W1 Windows demo environment + compatibility | Fresh `.venv` (Python 3.13.9, Windows) with pinned `requirements.txt` (`torch==2.14.1+cu126`, CUDA true on RTX 3070 Laptop) + `pip install -e .`; minimal cross-platform fixes without changing Linux behavior: `agent/sensors/auditd_sensor.py` guards POSIX-only `pwd` import (numeric uid fallback), `agent/sensors/process_sensor.py` `read_user` tolerates missing `proc.uids()` on Windows (uid=None), `agent/responder.py` hash open adds `O_BINARY` when present, `ml/models.py` group/world mode check only on POSIX, `scripts/coverage_experiment.py` resolves `os.chown` lazily, `scripts/audit/generate_file_rules.py` normalizes glob paths; tests get explicit Linux/root/symlink-privilege skips (`test_audit_integration`, `test_auditd_sensor`, `test_lab_tooling`, `test_ml`, `test_responder`, `test_file_telemetry`, `test_process_sensor`) and `test_config` compares audit log path via `as_posix()` | Windows: 291 passed, 28 skipped (Linux-only / root / symlink privilege), ruff clean. Linux behavior unchanged (original checks kept behind platform guards) |
 | 2026-12-28 | L1.7 lab runbook | `lab/RUNBOOK.md` copy-paste flow: host prerequisites + private key file (>=32 hex), `host_setup.sh`, virt-manager victim (2 vCPU/3GB/25GB, two NICs default+edr-lab, OpenSSH), `clean-base` + `provisioned` snapshots, `build_bundle.sh` + scp over default NAT, `provision_victim.sh` (hidden key prompt), backend + `systemd-inhibit` + dashboard, healthcheck, benign profiles, bounded 24h collection loop + checkpoint table, graceful stop, copy benign log, export + dataset_report, GPU training (`--device cuda`), snapshot reset, troubleshooting table; static runbook test; GUIDE updated | tests green; lab not executed on VM/host (user runs) |
 | 2026-12-28 | L1.6 baseline quality report | `heartbeat_history(host, ts)` appended on every heartbeat + `list_heartbeat_history` (latest-row API unchanged); `ml/dataset_report.py` CLI `--host --since --until --out [--db --benign-log]` reports duration, per-type-per-hour sparkline, unique count + top 30 exes, distinct `(parent_exe, exe)` pairs + discovery curve, gaps >2 min, truncated and unknown-parent rates, benign-time rule/chain/IOC hits grouped by rule id (counts + up to 3 sample cmdlines, benign_runs.jsonl windows with full-window fallback), verdict warnings (<6h, new pair in last 2h, rule >20 hits); SPEC section 17 updated; synthetic simulator tests + heartbeat history tests + CLI test | 15 tests green; ruff clean |
@@ -124,6 +125,9 @@ E1, F1 and L1 DONE; W1 DONE
 | 2026-12-28 | Lab uses isolated libvirt network `edr-lab` (no forwarding, `192.168.150.0/24`) for all EDR traffic; `default` NAT only for installs/updates; backend binds only `192.168.150.1:8000`; API key >=32 hex chars from env/file | Separates EDR telemetry/attack traffic from the internet-facing NAT path; keeps the backend off loopback/public interfaces; prevents weak keys from reaching the lab |
 | 2026-12-28 | F1.2 ML is advisory by default: lone ML never raises incident unless `ml_can_raise_incident_alone: true` (then old >=0.9 exception); signal emission threshold renamed to `ml_signal_min_score` default 0.995 (legacy `ml_threshold` accepted as alias); train/test split by whole process trees | Audit showed synthetic ML false positives on benign exceeded attack and benign validation split leaked same sessions; high ECDF quantile and advisory-only ML suppress ML-only noise while ML still corroborates rules/chains |
 | 2026-12-31 | Windows is a supported demo/dev host: platform-specific calls are guarded (POSIX `pwd`, `/proc` uids, `os.chown`, mode bits, `O_BINARY`), Linux-only tests skip explicitly with reasons instead of failing | Keeps the Linux agent/lab unchanged while letting the full pipeline, models, dashboard and evaluation run on the available Windows laptop (rule 9: no distro assumptions) |
+| 2026-12-31 | Synthetic commands come from LLM-curated catalog JSON files in `eval/catalogs/` (strings only, validated + filtered before commit, model/prompt version recorded); simulator expands `{HOME}`/`{WORKDIR}` per session and keeps built-in fallbacks when catalogs are missing | Realistic command variety without executing anything; catalog JSON is reviewable and seeded sampling stays deterministic; missing catalogs must not break tests or older streams |
+| 2026-12-31 | Attack traffic uses public IPs 45.33.32.156 / 45.33.32.157 instead of TEST-NET addresses | Python `ipaddress` treats documentation ranges as private, so `dst_ip_public` rules and chain C001 could never fire on the old simulator |
+| 2026-12-31 | A10 slow-and-low is modeled in the simulator (not a catalog): catalog download, SUID `find`, then four recon commands spaced 22–30 s; A11 curls `curl\|bash` into a shell (net side effect) and curated sudoers entry | Slow pacing must defeat the C002 burst chain (> 60 s span) while single recon rules still fire; the 7B model rarely produced pipe-to-shell/sudoers styles, so two reviewed entries are appended to the A11 catalog |
 
 ## Environment
 
@@ -138,6 +142,7 @@ E1, F1 and L1 DONE; W1 DONE
 ## Data registry
 | ID | Description | Host / env | Collected on | Duration | Events | Path | sha256 |
 |---|---|---|---|---|---|---|---|
+| synth-stream-v2 | SYNTHETIC labeled stream (seed 7: 30 benign + 22 attack sessions, 11 scenarios) from eval.simulator | synthetic-host | 2026-01-05 | 9462.0s | 570 | C:\Users\iiiss\Desktop\mini_edr\data\datasets\synth-stream-v2 | c689b4a8ce2ee710acae7be6cb177f4a931a56734cbcb846a9a1e4c692e61173 |
 
 ## Model registry
 | ID | Algorithm | Features | Trained on (data ID) | Metrics | Path | sha256 | Date |
@@ -155,6 +160,12 @@ E1, F1 and L1 DONE; W1 DONE
 - **Result:** **pending** — to be filled after the root run (the M3 notebook computes coverage = detected markers / launched markers per sensor, split short/long, and shows the table and bar chart). Record `sha256` of the output files here when collected.
 - **Conclusion:** pending.
 
+
+### EXP-S8x-01: curated catalogs through the rules/chains pipeline
+- **Goal:** check that LLM-curated catalogs still exercise the intended detection rules and chains, and that a benign-only stream trips nothing.
+- **Setup:** `notebooks/M8_data_tooling.ipynb`: `generate_labeled_events(seed=7, n_benign_sessions=30, n_attack_sessions=22)` = 570 events (424 benign, 146 attack; 30 benign sessions, 2 attack sessions per scenario), each scenario run through `backend.detection.pipeline.run_detection` (rules + IOC + chains, ML disabled) on its own throwaway SQLite DB; `tests/test_catalogs.py` repeats this over seeds 1–6 with 3 sessions per scenario and a 60-session benign-only stream (seed 21).
+- **Result:** benign-only stream → 0 signals, 0 incidents. Seed 7, 2 sessions per scenario: A04 `C001+R002+R004`; A01 `R006`; A02 `R009+C003`; A03 `R010+C003`; A06 `R015+C002`; A07 `R013`; A08 `R016`; A09 `R017`; A10 `R014+R015` (no `C002`); A11 8 rules (`R008, R012, R018, R019, R020, R021, R023, R024`); A05 no signals by design. Union over seeds 1–6 for A11 covers 11 of the 12 evasion rules (`R003, R007, R008, R012, R018–R024`; `R006` netcat `-e` is not produced by the catalog). Exported `synth-stream-v2`: 570 events, `sha256=c689b4a8ce2ee710acae7be6cb177f4a931a56734cbcb846a9a1e4c692e61173`.
+- **Conclusion:** catalog-driven commands keep rule/chain coverage and benign silence; A10's slow spacing defeats `C002` as designed; A05 stays rule-less on purpose as the ML-only scenario.
 
 ### EXP-S9-01: synthetic ML baseline
 - **Goal:** prove the ML training/calibration/reload pipeline end to end on the clearly synthetic simulator before real benign data exists.
@@ -201,7 +212,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install -e .
 pip install -r requirements.txt          # pinned versions (CUDA 12.6 torch build)
 # CPU-only machine: pip install -r requirements-cpu.txt
-pytest                                   # full suite; expected 271 passed, 1 skipped (audit integration needs root + rules)
+pytest                                   # full suite; Windows demo host: 313 passed, 28 skipped (Linux-only/root/symlink tests)
 ```
 
 **Backend (API)**
@@ -281,11 +292,14 @@ export EDR_BACKEND_URL=http://127.0.0.1:8000     # optional
 python -m streamlit run dashboard/app.py         # http://localhost:8501
 ```
 
-**Data tooling and synthetic simulator (S8)**
+**Data tooling and synthetic simulator (S8/S8x)**
 
 ```bash
 python scripts/benign_activity.py --profile developer --duration 3600
 python scripts/benign_activity.py --profile office-user --dry-run --duration 5
+python -m eval.catalog_tool validate             # check committed catalogs against their specs
+python -m eval.catalog_tool list                 # catalog sizes
+python -m eval.catalog_tool generate --only attack:A03_authorized_keys   # optional: refresh via local Ollama
 python -m ml.export_dataset --host "$(hostname)" --since 2026-01-01T00:00:00Z --id demo
 python scripts/update_history_registry.py
 ```

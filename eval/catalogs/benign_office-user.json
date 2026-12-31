@@ -1,0 +1,145 @@
+{
+  "category": "benign:office-user",
+  "kind": "benign",
+  "profile": "office-user",
+  "scenario": null,
+  "description": "an office worker who uses the shell for documents, small python one-liners, checking files and services",
+  "model": "huihui_ai/qwen2.5-coder-abliterate:7b",
+  "prompt_version": 1,
+  "generated_at": "2026-12-31T18:06:41Z",
+  "entries": [
+    {
+      "exe": "/usr/bin/ls",
+      "cmdline": "ls -la {HOME}/Documents",
+      "net": null,
+      "tags": [
+        "files"
+      ]
+    },
+    {
+      "exe": "/bin/bash",
+      "cmdline": "bash --version",
+      "net": null,
+      "tags": [
+        "shell"
+      ]
+    },
+    {
+      "exe": "/usr/bin/python3",
+      "cmdline": "python3 -c 'print(\"Hello, World!\")'",
+      "net": null,
+      "tags": [
+        "python"
+      ]
+    },
+    {
+      "exe": "/usr/bin/git",
+      "cmdline": "git status {WORKDIR}",
+      "net": null,
+      "tags": [
+        "version_control"
+      ]
+    },
+    {
+      "exe": "/usr/bin/ps",
+      "cmdline": "ps aux | grep python3",
+      "net": null,
+      "tags": [
+        "processes"
+      ]
+    },
+    {
+      "exe": "/usr/bin/find",
+      "cmdline": "find {WORKDIR} -name '*.py'",
+      "net": null,
+      "tags": [
+        "files",
+        "search"
+      ]
+    },
+    {
+      "exe": "/usr/bin/awk",
+      "cmdline": "awk '/pattern/{print $1}' {WORKDIR}/file.txt",
+      "net": null,
+      "tags": [
+        "text_processing"
+      ]
+    },
+    {
+      "exe": "/usr/bin/sort",
+      "cmdline": "sort -n {WORKDIR}/numbers.txt",
+      "net": null,
+      "tags": [
+        "sorting",
+        "files"
+      ]
+    },
+    {
+      "exe": "/usr/bin/cut",
+      "cmdline": "cut -d',' -f1 {WORKDIR}/data.csv",
+      "net": null,
+      "tags": [
+        "text_processing"
+      ]
+    },
+    {
+      "exe": "/usr/bin/tr",
+      "cmdline": "tr 'a-z' 'A-Z' < {WORKDIR}/input.txt > {WORKDIR}/output.txt",
+      "net": null,
+      "tags": [
+        "text_processing"
+      ]
+    },
+    {
+      "exe": "/usr/bin/uniq",
+      "cmdline": "uniq -c {WORKDIR}/logs.txt",
+      "net": null,
+      "tags": [
+        "sorting",
+        "files"
+      ]
+    },
+    {
+      "exe": "/usr/bin/grep",
+      "cmdline": "grep 'error' {WORKDIR}/logfile.log",
+      "net": null,
+      "tags": [
+        "search",
+        "logs"
+      ]
+    },
+    {
+      "exe": "/usr/bin/wget",
+      "cmdline": "wget -O {WORKDIR}/example.html http://example.org",
+      "net": {
+        "dst_ip": "93.184.216.34",
+        "dst_port": 80
+      },
+      "tags": [
+        "download"
+      ]
+    },
+    {
+      "exe": "/usr/bin/curl",
+      "cmdline": "curl -I http://github.com",
+      "net": {
+        "dst_ip": "140.82.121.4",
+        "dst_port": 443
+      },
+      "tags": [
+        "download"
+      ]
+    },
+    {
+      "exe": "/usr/bin/ssh",
+      "cmdline": "ssh user@192.168.1.100 'ls -la'",
+      "net": {
+        "dst_ip": "192.168.1.100",
+        "dst_port": 22
+      },
+      "tags": [
+        "network"
+      ]
+    }
+  ]
+}
