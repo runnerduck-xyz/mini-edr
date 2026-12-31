@@ -451,6 +451,64 @@ synthetic and ML alone never raises an incident (`ml_can_raise_incident_alone: f
 pytest -q tests/test_eval.py
 ```
 
+## W2: End-to-end demo (backend + ML models + responder + dashboard)
+
+**What it does.** `scripts/demo_e2e.py` runs the whole stack for real, with no mocks:
+
+1. checks that the ML models listed in `config.yaml` (`ml_models`) exist under `models/`
+   and prints their metadata (sha256, ROC AUC, recall, benign alert rate, threshold);
+2. starts the FastAPI backend (`uvicorn backend.api.main:app`) on a free local port with a
+   throwaway SQLite database (`EDR_DB_PATH`);
+3. generates a clearly **SYNTHETIC** labeled stream with `eval.simulator` (20 benign
+   sessions + one session per attack scenario A01-A11);
+4. sends the events to `POST /ingest` (batches of 500) and waits for the background
+   detection pipeline (IOC + rules + chains + both ML models);
+5. prints stats, signals by layer and by rule, and incidents with risk/state/techniques;
+6. approves every pending response (`POST /responses/{id}/approve`, `response_mode:
+   approval`), runs the real `agent.responder` CLI once in **DRY-RUN** mode (never
+   `--enforce`) and prints the `"would have contained"` summary;
+7. renders all six Streamlit dashboard pages against the live backend with Streamlit's
+   `AppTest` (no browser needed).
+
+**How to run.**
+
+```bash
+python scripts/demo_e2e.py              # full walkthrough (~30 s), cleans up its temp DB
+python scripts/demo_e2e.py --keep       # keep the temp DB folder and print its path
+python scripts/demo_e2e.py --serve 300  # keep the backend up 5 min so you can open the dashboard
+python scripts/demo_e2e.py --seed 7 --benign-sessions 40 --attack-sessions 22
+python scripts/demo_e2e.py --skip-dashboard-check
+```
+
+While `--serve` is running, open the dashboard in a second terminal with the
+`EDR_API_KEY` and `EDR_BACKEND_URL` lines the script prints:
+
+```bash
+# PowerShell
+$env:EDR_API_KEY="<printed key>"; $env:EDR_BACKEND_URL="<printed url>"; python -m streamlit run dashboard/app.py
+# bash
+EDR_API_KEY=<printed key> EDR_BACKEND_URL=<printed url> python -m streamlit run dashboard/app.py
+```
+
+**How to read the output.** The step log shows the real HTTP round trips: ingest
+`accepted/duplicates/rejected`, signals per layer (`rule`, `chain`, `ml`) and per rule id,
+incidents by state, then the responder subprocess output. `isolate_host` dry-run prints the
+planned nftables rules and counts as a dry-run action; `kill_process` checks `/proc/<pid>`
+and refuses synthetic pids that are not running (expected, and safe). The final
+`=== DEMO SUMMARY ===` block repeats the key numbers. Nothing is ever killed, quarantined
+or isolated: the responder runs without `--enforce`.
+
+**How to test.**
+
+```bash
+pytest -q tests/test_demo_e2e.py
+```
+
+The test starts a real backend subprocess, runs the demo on a small stream and asserts that
+signals come from rules, chains and ML, that every approved response is handled only as
+dry-run/failed (never `completed`), that the dry-run summary is consistent, that all six
+dashboard pages render, and that the temp DB folder is cleaned up.
+
 ## E1: CUDA environment and GPU training
 
 **What it does.** The default torch wheel in `requirements.txt` is a CUDA 12.6

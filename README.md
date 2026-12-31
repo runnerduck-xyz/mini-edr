@@ -20,6 +20,29 @@ pip install -r requirements.txt   # pinned dependencies (CUDA 12.6 torch build)
 pip install -e .                  # makes agent/, backend/ and ml/ importable
 ```
 
+## Quick demo (one command)
+
+Train the two ML models once (artifacts go to gitignored `models/` and `data/registry.json`):
+
+```bash
+python -m ml.train --synthetic --model iforest --id iforest-synth-v2 --seed 42
+python -m ml.train --synthetic --model seq --id seq-synth-v2 --seed 42 --device auto
+```
+
+Then run the end-to-end demo: it starts the real backend on a free port with a throwaway
+database, sends a **synthetic** benign + attack stream over HTTP, lets IOC + rules + chains
++ both ML models run, approves the pending responses, runs the responder in DRY-RUN mode
+and renders every dashboard page against the live backend:
+
+```bash
+python scripts/demo_e2e.py
+# keep the backend up for 5 minutes so you can browse the dashboard:
+python scripts/demo_e2e.py --serve 300
+```
+
+Full written results of the evaluation are in [`docs/RESULTS.md`](docs/RESULTS.md) and the
+stage-by-stage walkthrough is in [`docs/GUIDE.md`](docs/GUIDE.md).
+
 ## Run the backend
 
 The backend refuses to start without `EDR_API_KEY` (the shared key the agent must send).
