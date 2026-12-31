@@ -595,9 +595,12 @@ def generate_labeled_events(
 ) -> list[LabeledEvent]:
     """Generate a deterministic labeled stream of benign + attack sessions.
 
-    Sessions alternate benign profiles / attack scenarios by index; catalog commands
-    are sampled with the seeded RNG. If catalog files are missing the built-in
-    fallbacks keep old streams working.
+    Benign profiles and attack scenarios cycle by index, and the session order is
+    shuffled with the seeded RNG so attacks and benign work are mixed across the
+    whole time span (a benign-only morning followed by an attack evening would let
+    time-of-day features separate the labels for free). Catalog commands are sampled
+    with the seeded RNG. If catalog files are missing the built-in fallbacks keep
+    old streams working.
     """
     directory = Path(catalog_dir) if catalog_dir is not None else CATALOG_DIR
     try:
@@ -605,18 +608,25 @@ def generate_labeled_events(
     except (CatalogError, OSError, json.JSONDecodeError):
         catalogs = {}
     gen = _Generator(seed, start_ts, host)
+    plan: list[tuple[str, str, int]] = [
+        ("benign", BENIGN_PROFILES[i % len(BENIGN_PROFILES)], i)
+        for i in range(max(0, n_benign_sessions))
+    ]
+    plan.extend(
+        ("attack", ATTACK_SCENARIOS[i % len(ATTACK_SCENARIOS)], i)
+        for i in range(max(0, n_attack_sessions))
+    )
+    gen.rng.shuffle(plan)
     events: list[LabeledEvent] = []
-    for i in range(max(0, n_benign_sessions)):
-        profile = BENIGN_PROFILES[i % len(BENIGN_PROFILES)]
-        events.extend(_generate_benign_session(gen, profile, i, catalogs))
+    variants: dict[str, int] = {}
+    for kind, name, index in plan:
+        if kind == "benign":
+            events.extend(_generate_benign_session(gen, name, index, catalogs))
+        else:
+            variant = variants.get(name, 0)
+            variants[name] = variant + 1
+            events.extend(_generate_attack_session(gen, name, catalogs, variant))
         gen.advance(30.0, 240.0)  # idle period between work sessions
-    seen: dict[str, int] = {}
-    for i in range(max(0, n_attack_sessions)):
-        scenario = ATTACK_SCENARIOS[i % len(ATTACK_SCENARIOS)]
-        variant = seen.get(scenario, 0)
-        seen[scenario] = variant + 1
-        events.extend(_generate_attack_session(gen, scenario, catalogs, variant))
-        gen.advance(30.0, 240.0)
     return events
 
 

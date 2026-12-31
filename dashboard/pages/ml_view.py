@@ -70,7 +70,9 @@ def render(client: APIClient) -> None:
         f"Current threshold: {threshold:g}"
     )
     if not signals:
-        st.info("No ML signals stored. Enable `ml_model` in config.yaml and run detection.")
+        st.info(
+            "No ML signals stored. Enable `ml_models` in config.yaml and run detection."
+        )
         return
 
     summary = score_summary(signals, threshold)

@@ -140,4 +140,5 @@ def test_write_jsonl(tmp_path) -> None:
     target = write_jsonl(items, tmp_path / "stream.jsonl")
     lines = target.read_text().splitlines()
     assert len(lines) == len(items)
-    assert '"label": "benign"' in lines[0]
+    assert any('"label": "benign"' in line for line in lines)
+    assert any('"label": "attack"' in line for line in lines)

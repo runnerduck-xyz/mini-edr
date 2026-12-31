@@ -82,9 +82,11 @@ DEFAULTS: dict[str, Any] = {
     "benign_log_path": "data/benign_runs.jsonl",
     "benign_web_target": "http://localhost/",
     "models_dir": "models",
-    # S9: ML layer. Empty ml_model disables ML detection; set to a model id under
-    # models_dir (or an absolute path) to enable it.
+    # S9: ML layer. `ml_models` lists the model ids (or absolute paths) under
+    # models_dir to run, each as its own detector; an empty list disables ML.
+    # `ml_model` is the legacy single-model key and is still honored.
     "ml_model": "",
+    "ml_models": [],
     "ml_signal_min_score": 0.995,
     "ml_can_raise_incident_alone": False,
     # S10: policy, responder and heartbeat.
@@ -99,6 +101,26 @@ DEFAULTS: dict[str, Any] = {
 PROCESS_SOURCES = ("psutil", "auditd")
 
 PLACEHOLDER_HOST = "REPLACE_WITH_HOSTNAME"
+
+
+def resolve_ml_models(config: dict[str, Any]) -> list[str]:
+    """Model ids for the ML layer: legacy `ml_model` first, then `ml_models`, deduped.
+
+    Both keys are optional so older configs (only `ml_model`) and the multi-model
+    config (`ml_models: [iforest-..., seq-...]`) keep working.
+    """
+    specs: list[str] = []
+    legacy = str(config.get("ml_model") or "").strip()
+    if legacy:
+        specs.append(legacy)
+    raw = config.get("ml_models") or []
+    if isinstance(raw, (list, tuple)):
+        specs.extend(str(item).strip() for item in raw if str(item).strip())
+    unique: list[str] = []
+    for spec in specs:
+        if spec not in unique:
+            unique.append(spec)
+    return unique
 
 
 def load_config(path: Path | str | None = None) -> dict[str, Any]:
@@ -131,6 +153,24 @@ def load_config(path: Path | str | None = None) -> dict[str, Any]:
 
     for key, default in DEFAULTS.items():
         config.setdefault(key, default)
+
+    ml_model = config.get("ml_model")
+    if ml_model is None:
+        ml_model = ""
+    if not isinstance(ml_model, str):
+        raise ValueError(f"{config_path}: ml_model must be a model id string")
+    config["ml_model"] = ml_model.strip()
+
+    ml_models = config.get("ml_models")
+    if ml_models is None:
+        ml_models = []
+    if not isinstance(ml_models, list) or not all(
+        isinstance(item, str) and item.strip() for item in ml_models
+    ):
+        raise ValueError(
+            f"{config_path}: ml_models must be a list of non-empty model ids"
+        )
+    config["ml_models"] = [item.strip() for item in ml_models]
 
     ml_score = float(config["ml_signal_min_score"])
     if not 0.0 <= ml_score <= 1.0:

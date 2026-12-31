@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from agent.config import load_config
+from agent.config import load_config, resolve_ml_models
 from agent.schema import Event
 from backend.correlation import engine as correlation
 from backend.correlation.tree import DEFAULT_STOP_SET, tree_root_for_process_key
@@ -26,7 +26,8 @@ from backend.storage import db
 
 # Stateful chain matchers keyed by database + config; live ingest batches share one.
 _chain_matchers: dict[tuple[str, str, tuple[str, ...]], ChainDetector] = {}
-# Stateful ML detectors (sequence windows) keyed similarly so streaming state persists.
+# Stateful ML detectors (sequence windows) keyed per database + model so streaming
+# state persists across batches.
 _ml_detectors: dict[tuple[str, str, str, float, tuple[str, ...], str], MLDetector] = {}
 
 
@@ -62,41 +63,71 @@ def get_chain_detector(
     return detector
 
 
-def create_ml_detector(config: dict[str, Any] | None = None) -> MLDetector | None:
-    """Build a fresh ML detector from config (None when ML is disabled)."""
+def create_ml_detectors(config: dict[str, Any] | None = None) -> list[MLDetector]:
+    """Build one fresh ML detector per configured model id (empty when disabled)."""
     cfg = config if config is not None else load_config()
-    model_spec = cfg.get("ml_model") or ""
-    if not str(model_spec).strip():
-        return None
-    return MLDetector(
-        model_spec,
-        threshold=float(cfg.get("ml_signal_min_score", 0.995)),
-        models_dir=cfg.get("models_dir", "models"),
-        stop_set=tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET)),
-        registry_path=cfg.get("registry_path"),
-    )
+    threshold = float(cfg.get("ml_signal_min_score", 0.995))
+    models_dir = cfg.get("models_dir", "models")
+    stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
+    registry_path = cfg.get("registry_path")
+    return [
+        MLDetector(
+            model_spec,
+            threshold=threshold,
+            models_dir=models_dir,
+            stop_set=stop_set,
+            registry_path=registry_path,
+        )
+        for model_spec in resolve_ml_models(cfg)
+    ]
 
 
-def get_ml_detector(
+def create_ml_detector(config: dict[str, Any] | None = None) -> MLDetector | None:
+    """First fresh ML detector from config (None when ML is disabled).
+
+    Kept for callers that run a single model; the pipeline uses
+    `create_ml_detectors` so every configured model gets its own detector.
+    """
+    detectors = create_ml_detectors(config)
+    return detectors[0] if detectors else None
+
+
+def get_ml_detectors(
     config: dict[str, Any] | None, db_path: str | Path | None
-) -> MLDetector | None:
+) -> list[MLDetector]:
     """One persistent ML detector per (database, model, threshold, stop set)."""
     cfg = config if config is not None else load_config()
-    model_spec = str(cfg.get("ml_model") or "").strip()
-    if not model_spec:
-        return None
+    model_specs = resolve_ml_models(cfg)
+    if not model_specs:
+        return []
     models_dir = str(cfg.get("models_dir", "models"))
     threshold = float(cfg.get("ml_signal_min_score", 0.995))
     stop_set = tuple(cfg.get("tree_stop_set", DEFAULT_STOP_SET))
     registry_path = str(cfg.get("registry_path") or "")
     resolved_db = str(db.resolve_db_path(db_path))
-    key = (resolved_db, model_spec, models_dir, threshold, stop_set, registry_path)
-    detector = _ml_detectors.get(key)
-    if detector is None:
-        detector = create_ml_detector(cfg)
-        assert detector is not None
-        _ml_detectors[key] = detector
-    return detector
+    detectors: list[MLDetector] = []
+    for model_spec in model_specs:
+        key = (resolved_db, model_spec, models_dir, threshold, stop_set, registry_path)
+        detector = _ml_detectors.get(key)
+        if detector is None:
+            detector = MLDetector(
+                model_spec,
+                threshold=threshold,
+                models_dir=models_dir,
+                stop_set=stop_set,
+                registry_path=cfg.get("registry_path"),
+            )
+            _ml_detectors[key] = detector
+        detectors.append(detector)
+    return detectors
+
+
+def get_ml_detector(
+    config: dict[str, Any] | None, db_path: str | Path | None
+) -> MLDetector | None:
+    """First persistent ML detector (None when ML is disabled)."""
+    detectors = get_ml_detectors(config, db_path)
+    return detectors[0] if detectors else None
 
 
 def clear_detector_cache() -> None:
@@ -140,25 +171,33 @@ def run_detection(
     config: dict[str, Any] | None = None,
     chain_detector: Detector | None = None,
     ml_detector: Detector | None = None,
+    ml_detectors: list[Detector] | None = None,
 ) -> dict[str, Any]:
-    """Enrich + evaluate + persist signals + correlate into incidents."""
+    """Enrich + evaluate + persist signals + correlate into incidents.
+
+    `ml_detectors` runs every given ML detector; `ml_detector` (single) is kept for
+    backwards compatibility. With `detectors=None` and no explicit ML detectors the
+    persistent per-config ML detectors are used, one per configured model id.
+    """
     if not events:
         return {"events": 0, "signals": 0, "incidents": 0}
 
     cfg = config if config is not None else load_config()
+    explicit_ml: list[Detector] = list(ml_detectors or [])
+    if ml_detector is not None:
+        explicit_ml.insert(0, ml_detector)
     if detectors is None:
-        active = build_detectors(cfg)
+        active: list[Detector] = build_detectors(cfg)
         active.append(chain_detector or get_chain_detector(cfg, db_path))
-        if ml_detector is None:
-            ml_detector = get_ml_detector(cfg, db_path)
-        if ml_detector is not None:
-            active.append(ml_detector)
+        if ml_detectors is None and ml_detector is None:
+            active.extend(get_ml_detectors(cfg, db_path))
+        else:
+            active.extend(explicit_ml)
     else:
         active = list(detectors)
         if chain_detector is not None:
             active.append(chain_detector)
-        if ml_detector is not None:
-            active.append(ml_detector)
+        active.extend(explicit_ml)
 
     new_signals: list[Signal] = []
     for enriched in _enrich_events(events, db_path):

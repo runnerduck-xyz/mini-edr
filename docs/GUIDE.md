@@ -222,11 +222,15 @@ traceable without committing data.
   held-out benign validation split: score 0.95 means more anomalous than 95% of
   benign validation events. Higher raw anomaly always gives an equal or higher score.
   Benign events are split 70/15/15 **by process tree** (session), so the same tree
-  never appears in both training and validation/test.
-- **MLDetector** loads the configured active model (`ml_model` in `config.yaml`,
-  under `models_dir`) and emits signals with layer `ml`, `rule_id=ML-iforest` or
-  `ML-seq`, only when the calibrated score >= `ml_signal_min_score` (default
-  0.995). Leave `ml_model: ""` to keep the ML layer disabled. The pipeline runs it
+  never appears in both training and validation/test; sessions are shuffled with the
+  training seed before splitting, and a login daemon (`sshd`, a stop-set process)
+  stays in the same split as the shell it spawned.
+- **MLDetector** loads one model under `models_dir` and emits signals with layer
+  `ml`, `rule_id=ML-iforest` or `ML-seq`, only when the calibrated score >=
+  `ml_signal_min_score` (default 0.995). `config.yaml` lists every active model in
+  `ml_models` (the shipped config runs `iforest-synth-v2` and `seq-synth-v2`, each
+  as its own detector); the legacy single key `ml_model` still works and is merged
+  first. Leave both empty to disable the ML layer. The pipeline runs the detectors
   with every ingest/replay; by default a lone ML signal never raises an incident
   (`ml_can_raise_incident_alone: false`), it only adds risk when another layer
   fires. Metadata records benign alert rates at 0.9/0.99/0.995/0.999 and a
@@ -236,14 +240,16 @@ traceable without committing data.
 **How to run.**
 
 ```bash
-# train on the synthetic development stream (clearly synthetic)
-python -m ml.train --synthetic --model iforest --id iforest-synth
-python -m ml.train --synthetic --model seq --id seq-synth --device auto
+# train on the synthetic development stream (clearly synthetic).
+# Defaults are the v2 recipe: 480 benign + 110 attack sessions, 25 epochs, shuffled tree split.
+python -m ml.train --synthetic --model iforest --id iforest-synth-v2 --seed 42
+python -m ml.train --synthetic --model seq --id seq-synth-v2 --seed 42 --device auto
 # force CPU or CUDA explicitly (auto picks CUDA when available)
-python -m ml.train --synthetic --model seq --device cpu
+python -m ml.train --synthetic --model seq --id seq-synth-v2 --device cpu
 # train on an exported real/simulated dataset
 python -m ml.train --dataset <dataset-id> --model iforest
-# enable it in config.yaml: ml_model: "iforest-synth" (and optionally ml_signal_min_score)
+# enable models in config.yaml: ml_models: ["iforest-synth-v2", "seq-synth-v2"]
+# (legacy single key still works: ml_model: "iforest-synth-v2")
 python -m backend.detection.replay --host synthetic-host
 ```
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from agent.config import load_config
 from backend.detection.chains import ChainDetector
-from backend.detection.pipeline import create_ml_detector, run_detection
+from backend.detection.pipeline import create_ml_detectors, run_detection
 from backend.storage import db
 
 
@@ -29,14 +29,14 @@ def replay(
     chain_detector = ChainDetector.from_dir(
         cfg["chains_dir"], cfg.get("tree_stop_set", ())
     )
-    # Fresh ML detector too, so sequence windows start from the replayed events.
-    ml_detector = create_ml_detector(cfg)
+    # Fresh ML detectors too, so sequence windows start from the replayed events.
+    ml_detectors = create_ml_detectors(cfg)
     result = run_detection(
         events,
         db_path=db_path,
         config=cfg,
         chain_detector=chain_detector,
-        ml_detector=ml_detector,
+        ml_detectors=ml_detectors,
     )
     return {
         "events": int(result["events"]),

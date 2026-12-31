@@ -376,7 +376,7 @@ cat models/seq-l1-01/metadata.json | python -m json.tool | head -60
 Training writes `models/<id>/` (gitignored) with `metadata.json` (dataset id,
 metrics, device) and registers the model in `data/registry.json`. Check
 `benign_alert_rates` and `recommended_threshold` in `metadata.json` before setting
-`ml_model` / `ml_signal_min_score`.
+`ml_models` (or the legacy `ml_model`) / `ml_signal_min_score`.
 
 ---
 

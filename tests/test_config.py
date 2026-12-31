@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent.config import load_config
+from agent.config import load_config, resolve_ml_models
 
 
 def write_config(path: Path, **overrides: object) -> Path:
@@ -119,6 +119,36 @@ def test_ml_safety_defaults_and_legacy_threshold_alias(tmp_path: Path) -> None:
     legacy = load_config(write_config(tmp_path / "legacy.yaml", ml_threshold=0.97))
     assert legacy["ml_signal_min_score"] == 0.97
     assert legacy["ml_can_raise_incident_alone"] is False
+
+
+def test_ml_models_default_and_validation(tmp_path: Path) -> None:
+    # Fresh configs without ML keys disable ML (empty list, empty legacy id).
+    config = load_config(write_config(tmp_path / "config.yaml"))
+    assert config["ml_model"] == ""
+    assert config["ml_models"] == []
+    assert resolve_ml_models(config) == []
+
+    multi = load_config(
+        write_config(
+            tmp_path / "multi.yaml",
+            ml_models=["iforest-synth-v2", "seq-synth-v2"],
+        )
+    )
+    assert multi["ml_models"] == ["iforest-synth-v2", "seq-synth-v2"]
+    assert resolve_ml_models(multi) == ["iforest-synth-v2", "seq-synth-v2"]
+
+    for bad in ("seq-synth-v2", ["ok", ""], [42]):
+        with pytest.raises(ValueError, match="ml_models must be a list"):
+            load_config(write_config(tmp_path / "bad.yaml", ml_models=bad))
+    with pytest.raises(ValueError, match="ml_model must be a model id string"):
+        load_config(write_config(tmp_path / "bad2.yaml", ml_model=["x"]))
+
+
+def test_resolve_ml_models_merges_legacy_and_list_without_duplicates() -> None:
+    assert resolve_ml_models({"ml_model": "a"}).count("a") == 1
+    assert resolve_ml_models({"ml_model": "a", "ml_models": ["a", "b", "a"]}) == ["a", "b"]
+    assert resolve_ml_models({"ml_model": " ", "ml_models": ["b"]}) == ["b"]
+    assert resolve_ml_models({}) == []
 
 
 def test_s10_defaults_apply_and_paths_resolve(tmp_path: Path) -> None:

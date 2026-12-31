@@ -2,8 +2,8 @@
 
 Usage:
     python -m ml.train --dataset syn-001 --model iforest
-    python -m ml.train --synthetic --model iforest --id iforest-synth
-    python -m ml.train --synthetic --model seq --id seq-synth
+    python -m ml.train --synthetic --model iforest --id iforest-synth-v2 --seed 42
+    python -m ml.train --synthetic --model seq --id seq-synth-v2 --seed 42 --device auto
 
 The model directory is models/<id>/ with metadata.json (data id, features, params,
 metrics, sha256, date). The model is also registered in data/registry.json.
@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -52,7 +53,7 @@ from ml.seq import (
 )
 
 DEFAULT_THRESHOLD = 0.995
-TEST_FRACTION_NOTE = "70% train / 15% benign validation / last 15% + attacks test (split by process tree)"
+TEST_FRACTION_NOTE = "70% train / 15% benign validation / 15% benign test + attacks (split by process tree)"
 ALERT_THRESHOLDS = (0.9, 0.99, 0.995, 0.999)
 TARGET_BENIGN_ALERT_RATE = 0.005
 
@@ -85,27 +86,68 @@ def _split_three(items: list[Any]) -> tuple[list[Any], list[Any], list[Any]]:
     return items[:train_end], items[train_end:calib_end], items[calib_end:]
 
 
-def split_by_process_tree(
-    items: list[EnrichedEvent],
-    stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
-) -> tuple[list[EnrichedEvent], list[EnrichedEvent], list[EnrichedEvent]]:
-    """Split benign events by process tree so no session leaks across splits.
+def _session_groups(
+    ordered: list[EnrichedEvent],
+    stop_set: tuple[str, ...] | list[str],
+) -> dict[tuple[str, str], list[EnrichedEvent]]:
+    """Group events by process tree, keeping a stop-set daemon with the session it spawned.
 
-    Events in the same (host, tree_root) share a session/shell; splitting whole trees
-    (ordered by first event time) keeps train/validation/test disjoint.
+    `sshd` is in the stop set, so its own exec event forms a one-event tree separate
+    from the bash tree it starts. Left alone, a random split could place a session's
+    sshd in one split and its shell in another (and leave calibration/test with only
+    one-event daemon trees). Here any group whose events have an ancestor in another
+    group is merged with that ancestor group, so one login session is one unit.
     """
-    ordered = sorted(items, key=lambda item: item.event.ts)
     groups: dict[tuple[str, str], list[EnrichedEvent]] = {}
     for item in ordered:
         root = tree_root_for_enriched(item, stop_set)
         groups.setdefault((item.event.host, root), []).append(item)
-    grouped = list(groups.values())
-    train_groups, calib_groups, test_groups = _split_three(grouped)
 
-    def flatten(bucket: list[list[EnrichedEvent]]) -> list[EnrichedEvent]:
-        return [item for group in bucket for item in group]
+    merged: dict[tuple[str, str], list[EnrichedEvent]] = {
+        key: list(items) for key, items in groups.items()
+    }
+    for key in list(groups):
+        if key not in merged:
+            continue  # already absorbed into a child session group
+        host = key[0]
+        ancestor_keys: set[tuple[str, str]] = set()
+        for item in groups[key]:
+            for ancestor in item.ancestors:
+                ancestor_key = (host, str(ancestor.get("process_key")))
+                if ancestor_key != key and ancestor_key in groups:
+                    ancestor_keys.add(ancestor_key)
+        for ancestor_key in sorted(ancestor_keys):
+            if ancestor_key in merged and ancestor_key != key:
+                ancestor_events = merged.pop(ancestor_key)
+                # Daemon events precede the shell events (chronological order kept).
+                merged[key] = ancestor_events + merged[key]
+    return merged
 
-    return flatten(train_groups), flatten(calib_groups), flatten(test_groups)
+
+def split_by_process_tree(
+    items: list[EnrichedEvent],
+    stop_set: tuple[str, ...] | list[str] = DEFAULT_STOP_SET,
+    seed: int = 0,
+) -> tuple[list[EnrichedEvent], list[EnrichedEvent], list[EnrichedEvent]]:
+    """Split benign events by process tree so no session leaks across splits.
+
+    Events in the same (host, tree_root) share a session/shell, so whole sessions are
+    kept together (a stop-set daemon such as sshd stays with the shell it spawned).
+    Sessions are shuffled with a fixed seed before the 70/15/15 split instead of
+    splitting chronologically: with time-of-day features (hour_sin/cos) a chronological
+    split makes the calibration/test trees systematically out-of-distribution relative
+    to training, which skews both the ECDF calibration and the reported metrics.
+    """
+    ordered = sorted(items, key=lambda item: item.event.ts)
+    groups = _session_groups(ordered, stop_set)
+    keys = list(groups)
+    random.Random(seed).shuffle(keys)
+    train_keys, calib_keys, test_keys = _split_three(keys)
+
+    def flatten(bucket: list[tuple[str, str]]) -> list[EnrichedEvent]:
+        return [item for key in bucket for item in groups[key]]
+
+    return flatten(train_keys), flatten(calib_keys), flatten(test_keys)
 
 
 def _benign_alert_rates(benign_scores: list[float]) -> dict[str, float | None]:
@@ -146,8 +188,8 @@ def load_training_data(
     synthetic: bool,
     seed: int,
     datasets_dir: str | Path,
-    n_benign_sessions: int = 24,
-    n_attack_sessions: int = 16,
+    n_benign_sessions: int = 480,
+    n_attack_sessions: int = 110,
 ) -> tuple[list[Event], dict[str, str], str]:
     """Return (events, labels by event_id, resolved data id)."""
     if synthetic:
@@ -238,7 +280,7 @@ def train_iforest(
         key=lambda item: item.event.ts,
     )
     train_events, calib_events, test_benign = split_by_process_tree(
-        benign_execs, stop_set
+        benign_execs, stop_set, seed=seed
     )
     test_events = test_benign + [
         e for e in execs if labels.get(e.event.event_id) == "attack"
@@ -252,8 +294,14 @@ def train_iforest(
     matrix = np.asarray(
         [extract_exec_features(event, stats) for event in train_events], dtype=float
     )
+    # max_features=0.5: only ~2 of the 11 exec features separate attacks (rarity), so
+    # sampling half the features per split stops noisy features from diluting the
+    # path-length score (ROC AUC 0.67 -> ~0.73 on synthetic data).
+    n_estimators = 200
+    max_features = 0.5
     sklearn_model = IsolationForest(
-        n_estimators=100,
+        n_estimators=n_estimators,
+        max_features=max_features,
         contamination="auto",
         random_state=seed,
         n_jobs=1,
@@ -301,12 +349,14 @@ def train_iforest(
         "synthetic": synthetic,
         "features": list(EXEC_FEATURE_NAMES),
         "params": {
-            "n_estimators": 100,
+            "n_estimators": n_estimators,
+            "max_features": max_features,
             "contamination": "auto",
             "random_state": seed,
             "train_events": len(train_events),
             "calibration_events": len(calib_events),
             "calibration_method": "benign-validation ECDF",
+            "split": "70/15/15 by process tree, seeded shuffle",
         },
         "metrics": metrics,
         "benign_alert_rates": metrics["benign_alert_rates"],
@@ -345,7 +395,9 @@ def train_seq(
         [e for e in enriched if labels.get(e.event.event_id, "benign") == "benign"],
         key=lambda item: item.event.ts,
     )
-    train_events, calib_events, test_benign = split_by_process_tree(benign, stop_set)
+    train_events, calib_events, test_benign = split_by_process_tree(
+        benign, stop_set, seed=seed
+    )
     attack_events = [
         e for e in enriched if labels.get(e.event.event_id) == "attack"
     ]
@@ -472,15 +524,15 @@ def train_model(
     synthetic: bool = False,
     model_id: str | None = None,
     seed: int = 42,
-    epochs: int = 5,
+    epochs: int = 25,
     threshold: float = DEFAULT_THRESHOLD,
     device: str = "auto",
     models_dir: str | Path | None = None,
     registry_path: str | Path | None = None,
     datasets_dir: str | Path | None = None,
     stop_set: tuple[str, ...] | list[str] | None = None,
-    n_benign_sessions: int = 24,
-    n_attack_sessions: int = 16,
+    n_benign_sessions: int = 480,
+    n_attack_sessions: int = 110,
     db_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Train one model and return its metadata."""
@@ -547,7 +599,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--model", choices=("iforest", "seq"), required=True)
     parser.add_argument("--id", dest="model_id", default=None, help="model id / folder name")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--epochs", type=int, default=25)
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
     parser.add_argument(
         "--device",
@@ -555,8 +607,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="auto",
         help="compute device for the sequence model (default: auto)",
     )
-    parser.add_argument("--benign-sessions", type=int, default=24)
-    parser.add_argument("--attack-sessions", type=int, default=16)
+    # Defaults match the v2 synthetic training run: ~480 benign + ~110 attack sessions.
+    parser.add_argument("--benign-sessions", type=int, default=480)
+    parser.add_argument("--attack-sessions", type=int, default=110)
     args = parser.parse_args(argv)
     if not args.synthetic and not args.dataset:
         parser.error("provide --dataset <id> or --synthetic")

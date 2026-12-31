@@ -64,11 +64,17 @@ benign_log_path: "data/benign_runs.jsonl"
 # Local web page fetched by the benign "curl localhost" activity (override with --web-target).
 benign_web_target: "http://localhost/"
 
-# S9: trained ML models (saved under models/<id>/, gitignored) and the active model.
-# Leave ml_model empty to disable the ML layer; set it to a model id such as
-# "iforest-synth" (or an absolute path) to load it in the detection pipeline.
+# S9: trained ML models (saved under models/<id>/, gitignored).
+# `ml_models` lists every active model; each one runs as its own detector in the ML
+# layer (`ML-iforest`, `ML-seq`). An empty list disables the ML layer.
+# `ml_model` is the legacy single-model key and is still honored (merged first,
+# deduplicated) so older configs keep working.
+# Models are not in git: train them first (see GUIDE / HISTORY):
+#   python -m ml.train --synthetic --model iforest --id iforest-synth-v2 --seed 42 --benign-sessions 480 --attack-sessions 110
+#   python -m ml.train --synthetic --model seq --id seq-synth-v2 --seed 42 --epochs 25 --benign-sessions 480 --attack-sessions 110 --device auto
 models_dir: "models"
 ml_model: ""
+ml_models: ["iforest-synth-v2", "seq-synth-v2"]
 # Minimum calibrated score for an ML signal. Kept high because ECDF calibration
 # makes high scores common; 0.995 targets ~0.5% benign alert rate.
 ml_signal_min_score: 0.995

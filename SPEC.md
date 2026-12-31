@@ -172,7 +172,11 @@ without running the experiment, `--out-dir` selects the output directory).
 - Calibration maps raw anomaly (higher = more anomalous) to [0,1] with the ECDF of
   held-out benign validation raw scores. The mapping is monotonic non-decreasing.
   Benign data is split 70/15/15 by process tree (session), never splitting a tree
-  across train/validation/test.
+  across train/validation/test; the trees are shuffled with the training seed before
+  splitting (a chronological split would put the calibration/test trees at different
+  times of day than training because of the `hour_sin`/`hour_cos` features).
+  Isolation Forest uses 200 trees and `max_features=0.5` so the non-rarity features do
+  not dilute the anomaly score.
 - Training: `python -m ml.train --dataset <id> --model iforest|seq` (add `--synthetic`
   for the synthetic development stream). It saves `models/<id>/` (artifact +
   `metadata.json` with data id, features, params, metrics, date, sha256, runtime
@@ -186,13 +190,18 @@ without running the experiment, `--out-dir` selects the output directory).
   `model.joblib` (joblib/pickle-based, so `models_dir` is a trusted location). Load
   verifies sha256 against the registry file as well as `metadata.json` and refuses
   symlinked or group/world-writable model files.
-- `MLDetector` implements `Detector` (layer `ml`) and loads `ml_model` from config
-  under `models_dir`; empty `ml_model` disables the layer. Signals are emitted only
-  when calibrated score >= `ml_signal_min_score` (default 0.995; old config key
-  `ml_threshold` is accepted as an alias), with `rule_id` `ML-iforest` or `ML-seq`
-  and evidence event ids. The sequence model keeps a 32-token window per
-  `(host, tree_root)`. Correlation uses `ml_can_raise_incident_alone` (default
-  false) to decide whether lone ML signals may raise an incident.
+- `MLDetector` implements `Detector` (layer `ml`) and loads one model under
+  `models_dir`. Config `ml_models` is a list of model ids (or absolute paths), each run
+  as its own `MLDetector` (`ML-iforest`, `ML-seq`, ...); the legacy single key
+  `ml_model` is still accepted and is merged first, deduplicated
+  (`agent.config.resolve_ml_models`). Empty `ml_models` and empty `ml_model` disable
+  the layer; the shipped `config.yaml` enables `iforest-synth-v2` and `seq-synth-v2`.
+  Signals are emitted only when calibrated score >= `ml_signal_min_score` (default
+  0.995; old config key `ml_threshold` is accepted as an alias), with `rule_id`
+  `ML-iforest` or `ML-seq` and evidence event ids. The sequence model keeps a
+  32-token window per `(host, tree_root)`. Correlation uses
+  `ml_can_raise_incident_alone` (default false) to decide whether lone ML signals may
+  raise an incident.
 
 ## 17. Policy, responder and heartbeat (S10)
 - Policy (`backend/policy/engine.py`) classifies an incident from its stored risk score

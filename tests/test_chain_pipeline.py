@@ -89,7 +89,9 @@ def test_replay_chain_is_idempotent(db_path: Path) -> None:
     from backend.detection.pipeline import run_detection
     from agent.config import load_config
     from backend.detection.chains import ChainDetector
-    cfg = load_config()
+    # Disable the ML layer: this test only covers chain replay idempotency and must
+    # not depend on locally trained models being present.
+    cfg = {**load_config(), "ml_model": "", "ml_models": []}
     events2 = db.query_event_models(db_path=db_path)
     first = run_detection(
         events2, db_path=db_path, config=cfg,

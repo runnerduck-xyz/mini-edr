@@ -15,9 +15,15 @@ import torch
 from agent.config import load_config
 from agent.schema import new_event
 from backend.correlation import engine
-from backend.correlation.tree import tree_root_for_enriched
+from backend.correlation.tree import DEFAULT_STOP_SET, tree_root_for_enriched
 from backend.detection.ml import MLDetector
-from backend.detection.pipeline import clear_detector_cache, create_ml_detector, run_detection
+from backend.detection.pipeline import (
+    clear_detector_cache,
+    create_ml_detector,
+    create_ml_detectors,
+    get_ml_detectors,
+    run_detection,
+)
 from backend.detection.store import query_signals
 from backend.storage import db
 from eval.simulator import events_only, generate_labeled_events
@@ -331,6 +337,34 @@ def test_benign_split_is_by_process_tree_without_leakage() -> None:
     assert calib_roots.isdisjoint(test_roots)
 
 
+def test_session_split_keeps_sshd_with_its_shell_and_shuffles_by_seed() -> None:
+    from ml.train import _session_groups
+
+    items = generate_labeled_events(seed=7, n_benign_sessions=10, n_attack_sessions=0)
+    enriched = enrich_events_in_memory(events_only(items))
+    groups = _session_groups(sorted(enriched, key=lambda e: e.event.ts), DEFAULT_STOP_SET)
+    # One unit per login session: the sshd daemon exec stays with the shell it spawned.
+    assert len(groups) == 10
+    for events in groups.values():
+        exes = [e.event.process.exe for e in events if e.event.process is not None]
+        assert exes.count("/usr/sbin/sshd") == 1
+        assert "/bin/bash" in exes
+        timestamps = [e.event.ts for e in events]
+        assert timestamps == sorted(timestamps)
+
+    train_a, calib_a, test_a = split_by_process_tree(enriched, seed=0)
+    train_b, calib_b, test_b = split_by_process_tree(enriched, seed=1)
+    assert [e.event.event_id for e in test_a] != [e.event.event_id for e in test_b]
+    assert [e.event.event_id for e in train_b] != [e.event.event_id for e in train_a]
+    assert calib_b and test_b
+    # Deterministic for a fixed seed.
+    train_c, _, _ = split_by_process_tree(enriched, seed=0)
+    assert [e.event.event_id for e in train_a] == [e.event.event_id for e in train_c]
+    # Each split contains whole session trees (bash present), never only daemon events.
+    for split in (train_a, calib_a, test_a):
+        assert any(e.event.process and e.event.process.exe == "/bin/bash" for e in split)
+
+
 def test_default_config_benign_stream_has_no_ml_only_incidents_and_attack_corroborated(
     trained: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -354,7 +388,8 @@ def test_default_config_benign_stream_has_no_ml_only_incidents_and_attack_corrob
             db.init_db(db_file)
             cfg = {
                 **config,
-                "ml_model": model_id,
+                "ml_model": "",
+                "ml_models": [model_id],
                 "models_dir": str(models_dir),
                 "registry_path": str(trained["registry"]),
                 "db_path": str(db_file),
@@ -409,6 +444,68 @@ def test_train_cli_prints_synthetic_signal_rates(
 def test_ml_layer_disabled_by_default() -> None:
     assert create_ml_detector({"ml_model": ""}) is None
     assert create_ml_detector({}) is None
+    assert create_ml_detector({"ml_model": "", "ml_models": []}) is None
+    assert create_ml_detectors({"ml_model": "", "ml_models": []}) == []
+    assert create_ml_detectors({}) == []
+
+
+def test_ml_detectors_one_per_configured_model(
+    trained: dict[str, Any], tmp_path: Path
+) -> None:
+    models_dir: Path = trained["models_dir"]
+    base = {
+        "models_dir": str(models_dir),
+        "registry_path": str(trained["registry"]),
+        "ml_signal_min_score": 0.5,
+    }
+    clear_detector_cache()
+    fresh = create_ml_detectors({**base, "ml_models": ["iforest-t", "seq-t"]})
+    assert [d.kind for d in fresh] == ["iforest", "seq"]
+    assert [d.model_id for d in fresh] == ["iforest-t", "seq-t"]
+    # Legacy single key still works and dedupes against the list.
+    legacy = create_ml_detectors({**base, "ml_model": "seq-t"})
+    assert [d.kind for d in legacy] == ["seq"]
+    both = create_ml_detectors(
+        {**base, "ml_model": "iforest-t", "ml_models": ["iforest-t", "seq-t"]}
+    )
+    assert [d.kind for d in both] == ["iforest", "seq"]
+    # Persistent detectors are cached per database and model.
+    cached = get_ml_detectors(
+        {**base, "ml_models": ["iforest-t", "seq-t"]}, tmp_path / "cache.db"
+    )
+    assert cached == get_ml_detectors(
+        {**base, "ml_models": ["iforest-t", "seq-t"]}, tmp_path / "cache.db"
+    )
+    assert len(cached) == 2
+
+
+def test_pipeline_runs_both_ml_models_on_the_same_batch(
+    trained: dict[str, Any], tmp_path: Path
+) -> None:
+    db_file = tmp_path / "multi.db"
+    db.init_db(db_file)
+    items = generate_labeled_events(seed=2, n_benign_sessions=1, n_attack_sessions=2)
+    events = events_only(items)
+    db.insert_events(events, db_file)
+    clear_detector_cache()
+    cfg = {
+        **load_config(),
+        "ml_model": "",
+        "ml_models": ["iforest-t", "seq-t"],
+        "ml_signal_min_score": 0.0,
+        "models_dir": str(trained["models_dir"]),
+        "registry_path": str(trained["registry"]),
+        "db_path": str(db_file),
+    }
+    run_detection(
+        events,
+        db_path=db_file,
+        detectors=[],
+        config=cfg,
+        ml_detectors=get_ml_detectors(cfg, db_file),
+    )
+    ml_signals = query_signals(layer="ml", db_path=db_file)
+    assert {signal["rule_id"] for signal in ml_signals} == {"ML-iforest", "ML-seq"}
 
 
 def test_resolve_device_choices() -> None:
