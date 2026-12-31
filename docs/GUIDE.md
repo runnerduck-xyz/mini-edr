@@ -1,7 +1,23 @@
 # mini-edr guide (learning path)
 
-Plain-words guide to every stage. Read in order; each section says what the piece does,
-how to run it, and how to read its output.
+Plain-words guide to every stage. Each section says what the piece does, how to run it,
+how to read its output and how to test it.
+
+**Read in this order**
+
+1. `README.md` quick start + one-command demo (`python scripts/demo_e2e.py`).
+2. `docs/architecture.md` — how all pieces fit together (Mermaid diagrams, API, data model).
+3. This guide, stage by stage: S4 -> S5 -> S6 -> S7 -> S8 -> S9 -> S10 -> S11 -> S12 -> W2
+   -> E1 -> L1.
+4. `docs/RESULTS.md` — generated evaluation numbers (per-scenario detection, ablation,
+   benign false positives, ML by threshold, overhead).
+5. `notebooks/M0`–`M13` — one runnable notebook per milestone (start with `M0`, end with
+   `M13_demo_e2e.ipynb`).
+6. `HISTORY.md` — milestone log, decisions, experiments and the data/model registry.
+7. `SPEC.md` — exact contracts (event schema, signal/incident/response shapes).
+
+Everything under `data/` and `models/` is gitignored: train the models first (see S9)
+before running the demo or the backend with the shipped `config.yaml`.
 
 ## S4: Enrichment, inventory, schema 1.3
 

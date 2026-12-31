@@ -44,14 +44,20 @@ def classify_incident(incident: dict[str, Any]) -> str:
     return "alert"
 
 
+def _posixish(value: str) -> str:
+    """Normalize Windows separators so containment checks work on any platform."""
+    return value.replace("\\", "/")
+
+
 def is_tmp_path(path: str | None, tmp_dirs: Iterable[str] = DEFAULT_TMP_DIRS) -> bool:
     if not path:
         return False
+    normalized_path = _posixish(str(path))
     for directory in tmp_dirs:
-        prefix = str(directory).rstrip("/")
+        prefix = _posixish(str(directory)).rstrip("/")
         if not prefix:
             continue
-        if path.startswith(prefix + "/"):
+        if normalized_path.startswith(prefix + "/"):
             return True
     return False
 

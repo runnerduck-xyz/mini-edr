@@ -70,7 +70,7 @@ def _iso_epoch(ts: str) -> float:
     return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
 
 
-def _remove_tree(path: Path, *, attempts: int = 10, delay: float = 0.3) -> None:
+def remove_tree(path: Path, *, attempts: int = 10, delay: float = 0.3) -> None:
     """Remove a temp folder, retrying briefly: Windows releases handles asynchronously."""
     for attempt in range(attempts):
         if not path.exists():
@@ -608,7 +608,7 @@ def run_demo(
                         out("[serve] interrupted")
     finally:
         if cleanup:
-            _remove_tree(work_dir)
+            remove_tree(work_dir)
         else:
             out(f"kept demo folder: {work_dir}")
 

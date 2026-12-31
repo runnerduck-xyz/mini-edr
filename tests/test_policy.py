@@ -136,6 +136,11 @@ def test_is_tmp_path_handles_prefix_safely() -> None:
     assert not engine.is_tmp_path("/tmp")
     assert not engine.is_tmp_path("/tmp_evil/a")
     assert not engine.is_tmp_path(None)
+    # Windows separators (demo/notebook runs on Windows) are normalized too.
+    assert engine.is_tmp_path(r"C:\Users\demo\tmp_dir\payload.bin", [r"C:\Users\demo\tmp_dir"])
+    assert engine.is_tmp_path("C:/Users/demo/tmp_dir/payload.bin", [r"C:\Users\demo\tmp_dir"])
+    assert not engine.is_tmp_path(r"C:\Users\demo\tmp_dir_evil\payload.bin", [r"C:\Users\demo\tmp_dir"])
+    assert not engine.is_tmp_path(r"C:\Users\demo\tmp_dir", [r"C:\Users\demo\tmp_dir"])
 
 
 def test_allowlist_parsing_and_matching(tmp_path: Path) -> None:
