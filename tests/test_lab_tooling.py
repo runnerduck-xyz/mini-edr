@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -18,8 +19,17 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAB = REPO_ROOT / "lab"
+
+# The libvirt host, systemd units, bash scripts and /tmp-based bundle venv are
+# Linux-only. The files stay in the repo and are verified on Linux CI/mini-edr hosts.
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux",
+    reason="L1 lab tooling targets Linux hosts (libvirt, systemd, bash, /tmp)",
+)
 
 
 def _bash_syntax(path: Path) -> None:

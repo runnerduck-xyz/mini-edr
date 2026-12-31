@@ -96,7 +96,8 @@ def test_m3_defaults_apply_when_keys_are_absent(tmp_path: Path) -> None:
 
     assert config["process_source"] == "psutil"
     assert Path(config["audit_log_path"]).is_absolute()
-    assert config["audit_log_path"].endswith("/var/log/audit/audit.log")
+    # as_posix(): on Windows the anchored path uses backslashes.
+    assert Path(config["audit_log_path"]).as_posix().endswith("/var/log/audit/audit.log")
 
 
 def test_unknown_process_source_is_rejected(tmp_path: Path) -> None:

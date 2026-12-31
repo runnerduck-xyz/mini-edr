@@ -53,9 +53,17 @@ def read_cmdline(proc: psutil.Process) -> str | None:
 
 def read_user(proc: psutil.Process) -> tuple[str | None, int | None]:
     try:
-        return proc.username(), proc.uids().real
+        name = proc.username()
     except _PSUTIL_MISSES:
         return None, None
+    try:
+        uid: int | None = proc.uids().real
+    except AttributeError:
+        # Windows processes have no POSIX uid; the schema allows uid=None.
+        uid = None
+    except _PSUTIL_MISSES:
+        uid = None
+    return name, uid
 
 
 def read_parent(ppid: int) -> tuple[str | None, str | None]:

@@ -350,7 +350,8 @@ def _is_within(path: Path, allowed_dirs: Sequence[Path]) -> bool:
 
 def _sha256_file_nofollow(path: Path) -> str | None:
     digest = hashlib.sha256()
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    # O_BINARY keeps Windows from translating CRLF/EOF bytes while hashing.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(path, flags)
     except OSError:

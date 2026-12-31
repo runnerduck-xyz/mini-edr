@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from agent.config import DEFAULT_FILE_WATCH, load_config
@@ -133,7 +135,8 @@ def test_install_and_remove_scripts_require_root_and_reference_both_rule_files()
         text = (repo / "scripts" / "audit" / script).read_text()
         assert "99-edr.rules" in text and "98-edr-files.rules" in text
         assert "id -u" in text
-        if os.geteuid() != 0:
+        # Running the bash scripts is a POSIX-only check (they call id -u).
+        if sys.platform != "win32" and os.geteuid() != 0 and shutil.which("bash"):
             result = subprocess.run(
                 ["bash", str(repo / "scripts" / "audit" / script)],
                 capture_output=True, text=True,

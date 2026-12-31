@@ -82,9 +82,15 @@ def chown_to_sudo_user(
     path: Path | str,
     *,
     environ: dict[str, str] | None = None,
-    chown_fn: Any = os.chown,
+    chown_fn: Any = None,
 ) -> int:
     """Recursively chown created paths back to SUDO_UID:SUDO_GID; return count."""
+    if chown_fn is None:
+        # os.chown does not exist on Windows; the experiment itself is Linux-only,
+        # but the module is imported by tests on every platform.
+        chown_fn = getattr(os, "chown", None)
+        if chown_fn is None:
+            return 0
     env = os.environ if environ is None else environ
     raw_uid, raw_gid = env.get("SUDO_UID"), env.get("SUDO_GID")
     if not raw_uid or not raw_gid:

@@ -14,7 +14,6 @@ This sensor tails the configured audit log file:
 from __future__ import annotations
 
 import os
-import pwd
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +32,11 @@ from agent.sensors.audit_parser import (
 )
 from agent.sensors.base import Sensor
 from agent.sensors.process_sensor import read_start_time
+
+try:  # pwd is POSIX-only. auditd only runs on Linux, but tests import this on Windows.
+    import pwd
+except ImportError:  # pragma: no cover - Windows
+    pwd = None  # type: ignore[assignment]
 
 DEFAULT_AUDIT_LOG = "/var/log/audit/audit.log"
 
@@ -58,6 +62,8 @@ def uid_to_username(uid: int | None) -> str | None:
     """Map a uid to a user name; fall back to the numeric uid as a string."""
     if uid is None:
         return None
+    if pwd is None:  # no passwd database (Windows): fall back to the numeric uid
+        return str(uid)
     try:
         return pwd.getpwuid(uid).pw_name
     except KeyError:

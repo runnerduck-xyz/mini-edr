@@ -7,7 +7,8 @@ Security model:
 - Sequence models are saved as a plain state_dict tensor archive (`model.pt`) plus a
   JSON config (`config.json`), and loaded with `torch.load(..., weights_only=True)`.
 - Every artifact is verified against the sha256 recorded in the registry file (not
-  only metadata.json), and group/world-writable model files are refused.
+  only metadata.json), and group/world-writable model files are refused (POSIX
+  permission bits; on Windows NTFS ACLs govern access and st_mode has no such bits).
 """
 
 from __future__ import annotations
@@ -189,7 +190,9 @@ def _check_model_file(path: Path) -> None:
         raise FileNotFoundError(f"model file missing: {path}") from exc
     if not stat.S_ISREG(mode):
         raise ValueError(f"model file is not a regular file: {path}")
-    if mode & 0o022:
+    # WHY POSIX only: on Windows os.chmod only toggles read-only and st_mode reports
+    # synthetic group/world write bits, so this check would reject every model file.
+    if os.name == "posix" and mode & 0o022:
         raise ValueError(
             f"refusing to load group/world-writable model file {path} "
             f"(mode {stat.S_IMODE(mode):04o}; chmod 644 or stricter)"

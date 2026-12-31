@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import psutil
@@ -117,6 +118,7 @@ def test_dead_process_falls_back_to_audit_timestamp(
     assert info.parent_exe is None and info.parent_cmdline is None
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="needs Linux /proc and the sleep binary")
 def test_live_process_start_time_matches_psutil_and_reads_proc_parent(tmp_path: Path) -> None:
     proc = subprocess.Popen(["sleep", "5"])
     try:
@@ -180,6 +182,10 @@ def test_partial_line_at_eof_waits_for_newline(tmp_path: Path) -> None:
     assert events[0].process is not None and events[0].process.pid == 7001
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux",
+    reason="Windows cannot rename audit.log while the sensor keeps it open",
+)
 def test_rotation_finishes_old_file_then_reads_new_one_from_start(tmp_path: Path) -> None:
     path = tmp_path / "audit.log"
     path.write_text("\n".join(event_lines(1766000400.000, 8000, 8001)) + "\n", encoding="utf-8")
@@ -214,7 +220,10 @@ def test_truncated_log_restarts_from_the_beginning(tmp_path: Path) -> None:
     assert [event.process.pid for event in events if event.process] == [9002]
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read chmod 000 files")
+@pytest.mark.skipif(
+    sys.platform != "linux" or os.geteuid() == 0,
+    reason="root can read chmod 000 files; chmod 000 is not enforced on Windows",
+)
 def test_unreadable_log_raises_clear_error_with_sudo_hint(tmp_path: Path) -> None:
     path = tmp_path / "audit.log"
     path.write_text("irrelevant\n", encoding="utf-8")

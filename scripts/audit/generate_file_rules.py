@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import os
 import sys
 from pathlib import Path
 
@@ -28,7 +29,11 @@ def expand_watch_paths(patterns: list[str]) -> list[str]:
     result: list[str] = []
     for pattern in patterns:
         if any(ch in pattern for ch in "*?["):
-            matches = sorted(p for p in glob.glob(pattern) if Path(p).exists())
+            # normpath keeps separators consistent with the literal entries (Windows
+            # glob can return mixed '/' and '\' because the pattern used both).
+            matches = sorted(
+                p for p in map(os.path.normpath, glob.glob(pattern)) if Path(p).exists()
+            )
         else:
             matches = [pattern]
         for match in matches:

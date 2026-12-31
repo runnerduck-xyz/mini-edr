@@ -541,6 +541,10 @@ def test_load_model_refuses_tampered_artifact_and_registry_mismatch(
         load_model(model_id, models_dir=models_dir, registry_path=registry)
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="Windows has no POSIX group/world mode bits; NTFS ACLs govern access there",
+)
 @pytest.mark.parametrize("model_id", ["iforest-t", "seq-t"])
 def test_load_model_refuses_group_or_world_writable_files(
     trained: dict[str, Any], tmp_path: Path, model_id: str

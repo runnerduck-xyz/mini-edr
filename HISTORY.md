@@ -1,15 +1,16 @@
 # HISTORY: mini-edr project log
 
 ## Current status
-- Last updated: 2026-12-28
-- Last completed: L1.7 (copy-paste lab runbook) — tests green
-- Next: run `lab/RUNBOOK.md` on the host/VM to collect the real 24h benign baseline (then S12 attack simulations)
+- Last updated: 2026-12-31
+- Last completed: W1 (Windows demo environment + cross-platform test compatibility) — tests green on Windows
+- Next: S8x (Ollama-curated command catalogs + enriched synthetic simulator with scenarios A09–A11)
 
-E1 and F1 DONE; L1 DONE
+E1, F1 and L1 DONE; W1 DONE
 
 ## Milestone log (newest first, append only)
 | Date | Milestone | What was built | Result / notes |
 |---|---|---|---|
+| 2026-12-31 | W1 Windows demo environment + compatibility | Fresh `.venv` (Python 3.13.9, Windows) with pinned `requirements.txt` (`torch==2.14.1+cu126`, CUDA true on RTX 3070 Laptop) + `pip install -e .`; minimal cross-platform fixes without changing Linux behavior: `agent/sensors/auditd_sensor.py` guards POSIX-only `pwd` import (numeric uid fallback), `agent/sensors/process_sensor.py` `read_user` tolerates missing `proc.uids()` on Windows (uid=None), `agent/responder.py` hash open adds `O_BINARY` when present, `ml/models.py` group/world mode check only on POSIX, `scripts/coverage_experiment.py` resolves `os.chown` lazily, `scripts/audit/generate_file_rules.py` normalizes glob paths; tests get explicit Linux/root/symlink-privilege skips (`test_audit_integration`, `test_auditd_sensor`, `test_lab_tooling`, `test_ml`, `test_responder`, `test_file_telemetry`, `test_process_sensor`) and `test_config` compares audit log path via `as_posix()` | Windows: 291 passed, 28 skipped (Linux-only / root / symlink privilege), ruff clean. Linux behavior unchanged (original checks kept behind platform guards) |
 | 2026-12-28 | L1.7 lab runbook | `lab/RUNBOOK.md` copy-paste flow: host prerequisites + private key file (>=32 hex), `host_setup.sh`, virt-manager victim (2 vCPU/3GB/25GB, two NICs default+edr-lab, OpenSSH), `clean-base` + `provisioned` snapshots, `build_bundle.sh` + scp over default NAT, `provision_victim.sh` (hidden key prompt), backend + `systemd-inhibit` + dashboard, healthcheck, benign profiles, bounded 24h collection loop + checkpoint table, graceful stop, copy benign log, export + dataset_report, GPU training (`--device cuda`), snapshot reset, troubleshooting table; static runbook test; GUIDE updated | tests green; lab not executed on VM/host (user runs) |
 | 2026-12-28 | L1.6 baseline quality report | `heartbeat_history(host, ts)` appended on every heartbeat + `list_heartbeat_history` (latest-row API unchanged); `ml/dataset_report.py` CLI `--host --since --until --out [--db --benign-log]` reports duration, per-type-per-hour sparkline, unique count + top 30 exes, distinct `(parent_exe, exe)` pairs + discovery curve, gaps >2 min, truncated and unknown-parent rates, benign-time rule/chain/IOC hits grouped by rule id (counts + up to 3 sample cmdlines, benign_runs.jsonl windows with full-window fallback), verdict warnings (<6h, new pair in last 2h, rule >20 hits); SPEC section 17 updated; synthetic simulator tests + heartbeat history tests + CLI test | 15 tests green; ruff clean |
 | 2026-12-28 | L1.5 host backend launcher + healthcheck | `lab/backend_run.sh` requires >=32 hex `EDR_API_KEY` (env or `EDR_API_KEY_FILE`), validates uvicorn import, binds only `192.168.150.1:8000` (configurable), runs under `systemd-inhibit --what=idle:sleep:handle-lid-switch`, logs to `data/logs/backend.log`; `lab/healthcheck.sh` checks `/health`, victim-01 heartbeat age, events/min over 5 min, spool size, disk free, prints OK/FAIL and exits non-zero with summary; tests stub HTTP backend pass/fail + key guards | tests green |
@@ -122,10 +123,11 @@ E1 and F1 DONE; L1 DONE
 | 2026-12-28 | Victim bundle ships its own `config.yaml` (`lab/config.victim.yaml`) with `backend_url: http://192.168.150.1:8000`, plus a `.sha256` sidecar and internal `SHA256SUMS` | Victim never needs host-only config; provisioning verifies transport checksum before unpacking and per-file checksums after |
 | 2026-12-28 | Lab uses isolated libvirt network `edr-lab` (no forwarding, `192.168.150.0/24`) for all EDR traffic; `default` NAT only for installs/updates; backend binds only `192.168.150.1:8000`; API key >=32 hex chars from env/file | Separates EDR telemetry/attack traffic from the internet-facing NAT path; keeps the backend off loopback/public interfaces; prevents weak keys from reaching the lab |
 | 2026-12-28 | F1.2 ML is advisory by default: lone ML never raises incident unless `ml_can_raise_incident_alone: true` (then old >=0.9 exception); signal emission threshold renamed to `ml_signal_min_score` default 0.995 (legacy `ml_threshold` accepted as alias); train/test split by whole process trees | Audit showed synthetic ML false positives on benign exceeded attack and benign validation split leaked same sessions; high ECDF quantile and advisory-only ML suppress ML-only noise while ML still corroborates rules/chains |
+| 2026-12-31 | Windows is a supported demo/dev host: platform-specific calls are guarded (POSIX `pwd`, `/proc` uids, `os.chown`, mode bits, `O_BINARY`), Linux-only tests skip explicitly with reasons instead of failing | Keeps the Linux agent/lab unchanged while letting the full pipeline, models, dashboard and evaluation run on the available Windows laptop (rule 9: no distro assumptions) |
 
 ## Environment
 
-- Dev host: Parrot OS (Debian-based), Python 3.13 venv (`.venv`)
+- Dev host: Parrot OS (Debian-based) originally; demo/training for this delivery runs on Windows with Python 3.13.9 `.venv` (CUDA torch import/matmul verified)
 - GPU: NVIDIA GeForce RTX 3070 Laptop GPU
 - NVIDIA driver: 555.58.02 (reports CUDA 12.5 in nvidia-smi)
 - torch installed: `2.14.1+cu126` (CUDA build 12.6), `torch.cuda.is_available() == True`

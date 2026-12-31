@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -15,7 +16,7 @@ from agent.sensors.auditd_sensor import AuditdProcessSensor
 
 
 def _audit_rules_installed() -> bool:
-    if os.geteuid() != 0:
+    if sys.platform != "linux" or os.geteuid() != 0:
         return False
     try:
         result = subprocess.run(

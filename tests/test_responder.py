@@ -29,6 +29,20 @@ from agent.responder import (
 KEY = "test-key"
 HEADERS = {"X-API-Key": KEY}
 
+# The quarantine enforce path uses POSIX dir_fd + O_NOFOLLOW moves and chmod 000.
+POSIX_RESPONDER = pytest.mark.skipif(
+    os.name != "posix",
+    reason="quarantine enforce relies on POSIX dir_fd/O_NOFOLLOW and chmod 000",
+)
+
+
+def symlink_or_skip(target: Path | str, link: Path) -> None:
+    """Create a symlink; skip the test when the OS refuses (Windows without SeCreateSymbolicLink)."""
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"cannot create symlinks here ({exc})")
+
 
 def make_proc(
     root: Path,
@@ -50,7 +64,7 @@ def make_proc(
     )
     (proc_dir / "stat").write_text(f"{pid} ({comm}) {after_comm}\n", encoding="utf-8")
     if exe is not None:
-        (proc_dir / "exe").symlink_to(exe)
+        symlink_or_skip(exe, proc_dir / "exe")
 
 
 # ---- /proc + kill guard ------------------------------------------------------------
@@ -223,6 +237,7 @@ def test_quarantine_dry_run_reports_plan_and_touches_nothing(tmp_path: Path) -> 
     assert source.exists()
 
 
+@POSIX_RESPONDER
 def test_quarantine_enforce_moves_chmods_and_records(tmp_path: Path) -> None:
     tmp_dir = tmp_path / "tmp"
     tmp_dir.mkdir()
@@ -262,26 +277,6 @@ def test_quarantine_guards(tmp_path: Path) -> None:
     assert escaped["success"] is False and "outside tmp_dirs" in escaped["detail"]
     assert outside.exists()
 
-    link = tmp_dir / "link.bin"
-    link.symlink_to(source)
-    symlink = safe_quarantine_file({"path": str(link), "sha256": sha}, enforce=True, config=cfg)
-    assert symlink["success"] is False and "symlink" in symlink["detail"]
-
-    # Parent-directory symlink escaping tmp_dirs must be refused.
-    outside_dir = tmp_path / "outside_dir"
-    outside_dir.mkdir()
-    outside_file = outside_dir / "evil.bin"
-    outside_file.write_bytes(b"evil")
-    outside_file_sha = hashlib.sha256(b"evil").hexdigest()
-    (tmp_dir / "linkdir").symlink_to(outside_dir)
-    parent_escape = safe_quarantine_file(
-        {"path": str(tmp_dir / "linkdir" / "evil.bin"), "sha256": outside_file_sha},
-        enforce=True,
-        config=cfg,
-    )
-    assert parent_escape["success"] is False and "symlink component" in parent_escape["detail"]
-    assert outside_file.exists()
-
     # Path traversal resolving outside allowed dirs is refused too.
     traversal = safe_quarantine_file(
         {"path": str(tmp_dir / ".." / "outside.bin"), "sha256": outside_sha},
@@ -296,6 +291,34 @@ def test_quarantine_guards(tmp_path: Path) -> None:
     assert safe_quarantine_file({}, enforce=False, config=cfg)["success"] is False
 
 
+def test_quarantine_guards_refuse_symlink_paths(tmp_path: Path) -> None:
+    tmp_dir = tmp_path / "tmp"
+    tmp_dir.mkdir()
+    source, sha = make_payload(tmp_dir)
+    cfg = {"tmp_dirs": [str(tmp_dir)], "quarantine_dir": str(tmp_path / "quarantine")}
+
+    link = tmp_dir / "link.bin"
+    symlink_or_skip(source, link)
+    symlink = safe_quarantine_file({"path": str(link), "sha256": sha}, enforce=True, config=cfg)
+    assert symlink["success"] is False and "symlink" in symlink["detail"]
+
+    # Parent-directory symlink escaping tmp_dirs must be refused.
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "evil.bin"
+    outside_file.write_bytes(b"evil")
+    outside_file_sha = hashlib.sha256(b"evil").hexdigest()
+    symlink_or_skip(outside_dir, tmp_dir / "linkdir")
+    parent_escape = safe_quarantine_file(
+        {"path": str(tmp_dir / "linkdir" / "evil.bin"), "sha256": outside_file_sha},
+        enforce=True,
+        config=cfg,
+    )
+    assert parent_escape["success"] is False and "symlink component" in parent_escape["detail"]
+    assert outside_file.exists()
+
+
+@POSIX_RESPONDER
 def test_quarantine_failure_rolls_back_move(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tmp_dir = tmp_path / "tmp"
     tmp_dir.mkdir()
